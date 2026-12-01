@@ -14,8 +14,12 @@ import { lineStartAtOrBefore, scanTranscriptBackwards } from "./transcript-scan.
 // Claude Code (2.1.325 and later) refuses to open a session under a login other than its owner's. The owner is the last
 // owner line of the transcript; `readOwner` plans and `writeOwner` appends one for the launch account (rig-sessions-design.md, "Account switch").
 const OWNER_LINE_TYPE = "session-owner";
-// A line is an owner line only with exactly these keys (sorted), all strings: the shape the format was probed with.
+// A line is an owner line only with exactly these keys (sorted), all strings (the shape probed on 2.1.330), plus the optional
+// `via` (its allowed values below). Any other key or value makes the line unknown.
 const OWNER_LINE_KEYS = ["accountUuid", "organizationUuid", "sessionId", "type"] as const;
+// From Claude Code 2.1.333 an owner line may also carry `via`; its owner parser keeps only these values.
+const OWNER_LINE_VIA_KEY = "via";
+const OWNER_LINE_VIA_VALUES = ["login", "console"] as const;
 const LINE_FEED = 0x0a;
 const LAST_BYTE_LENGTH = 1;
 // Between the paths of a refusal detail that names several files.
@@ -45,9 +49,11 @@ const object = (value: unknown): value is Record<string, unknown> => typeof valu
 
 const ownerIdsOfLine = (value: unknown): OwnerIds | null => {
 	if (!object(value)) return null;
-	const keys = Object.keys(value).sort();
-	if (keys.length !== OWNER_LINE_KEYS.length || keys.some((key, index) => key !== OWNER_LINE_KEYS[index])) return null;
-	const { type, accountUuid, organizationUuid, sessionId } = value;
+	const keys = Object.keys(value);
+	const required = keys.filter((key) => key !== OWNER_LINE_VIA_KEY).sort();
+	if (required.length !== OWNER_LINE_KEYS.length || required.some((key, index) => key !== OWNER_LINE_KEYS[index])) return null;
+	const { type, accountUuid, organizationUuid, sessionId, via } = value;
+	if (keys.includes(OWNER_LINE_VIA_KEY) && !OWNER_LINE_VIA_VALUES.some((allowed) => allowed === via)) return null;
 	if (type !== OWNER_LINE_TYPE || typeof accountUuid !== "string" || typeof organizationUuid !== "string" || typeof sessionId !== "string") return null;
 	return { accountUuid, organizationUuid };
 };

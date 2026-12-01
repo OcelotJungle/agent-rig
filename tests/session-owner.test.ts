@@ -91,6 +91,33 @@ describe("readOwner and writeOwner", () => {
 		expect(refusalOf(result)?.transient).toBe(false);
 		expect(await h.fs.readText(TRANSCRIPT)).toBe(before);
 	});
+	test("reads a newest owner line with via login as known: the target it names is unchanged, nothing written", async () => {
+		const viaLogin = JSON.stringify({ type: "session-owner", accountUuid: DEFAULT_LOGIN.accountUuid, organizationUuid: DEFAULT_LOGIN.organizationUuid, sessionId: ID, via: "login" });
+		const h = setup(`${viaLogin}\n${CHAT}`);
+		const before = await h.fs.readText(TRANSCRIPT);
+		expect(outcome(await tryOwner(h.runtime, SESSION, SAME_TARGET))).toBe("go:unchanged");
+		expect(await h.fs.readText(TRANSCRIPT)).toBe(before);
+	});
+	test("reads a newest owner line with via login of another account as known: the target is written after it", async () => {
+		const viaLogin = JSON.stringify({ type: "session-owner", accountUuid: DEFAULT_LOGIN.accountUuid, organizationUuid: DEFAULT_LOGIN.organizationUuid, sessionId: ID, via: "login" });
+		const h = setup(`${viaLogin}\n${CHAT}`);
+		expect(outcome(await tryOwner(h.runtime, SESSION, TARGET))).toBe("go:written");
+		expect(await h.fs.readText(TRANSCRIPT)).toBe(`${viaLogin}\n${CHAT}${ownerLine(ACCOUNT_ONE, ID)}\n`);
+	});
+	test("reads a newest owner line with via console as known, the same way as via login", async () => {
+		const viaConsole = JSON.stringify({ type: "session-owner", accountUuid: DEFAULT_LOGIN.accountUuid, organizationUuid: DEFAULT_LOGIN.organizationUuid, sessionId: ID, via: "console" });
+		const h = setup(`${viaConsole}\n${CHAT}`);
+		expect(outcome(await tryOwner(h.runtime, SESSION, TARGET))).toBe("go:written");
+	});
+	test("stays with owner-line-unknown when the newest session-owner line has a via value Claude Code does not keep, and writes nothing", async () => {
+		const viaOther = JSON.stringify({ type: "session-owner", accountUuid: DEFAULT_LOGIN.accountUuid, organizationUuid: DEFAULT_LOGIN.organizationUuid, sessionId: ID, via: "other" });
+		const h = setup(`${viaOther}\n${CHAT}`);
+		const before = await h.fs.readText(TRANSCRIPT);
+		const result = await tryOwner(h.runtime, SESSION, TARGET);
+		expect(outcome(result)).toBe("stay:owner-line-unknown");
+		expect(refusalOf(result)?.transient).toBe(false);
+		expect(await h.fs.readText(TRANSCRIPT)).toBe(before);
+	});
 	test("stays with owner-line-unknown when the newest session-owner line has a non-string accountUuid, and writes nothing", async () => {
 		const numeric = JSON.stringify({ type: "session-owner", accountUuid: 1, organizationUuid: DEFAULT_LOGIN.organizationUuid, sessionId: ID });
 		const h = setup(`${ownerLine(DEFAULT_LOGIN, ID)}\n${numeric}\n${CHAT}`);
