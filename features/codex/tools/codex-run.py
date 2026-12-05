@@ -1,7 +1,8 @@
 """Run a Codex task for Claude: detached, supervised, resumable.
 
 Commands:
-  start  --model luna|terra|sol|astra --effort E --prompt-file F [--cwd DIR] [--read-only] [--approved]
+  start  --model luna|terra|sol|astra|gpt-<version>-<line> --effort E --prompt-file F [--cwd DIR]
+         [--read-only] [--approved]
          creates a job, starts the supervisor, then waits like `wait`
   wait   <job> [--interval SECONDS]   block until the job ends, asks, is blocked, or the interval passes;
                                       print a digest of what Codex did since the previous wait
@@ -15,11 +16,14 @@ start and reply refuse when the working directory is, or is inside, a directory 
 ~/.agent-rig/project-denylist.json.
 
 
-Model names resolve to the newest visible model of the line in ~/.codex/models_cache.json, never
-below the floor: luna 6, terra 6.1, sol 6.1, and astra 6. Efforts above high on costly lines need
---approved (the user's consent); astra always needs it. The free luna line runs at any effort. The
-Codex usage limit is shared by all lines; a job that hits it ends as limit with the reset time, and
-continues on the same line by reply after the reset.
+A line name resolves to the newest visible model of the line in ~/.codex/models_cache.json, never
+below the floor: luna 6, terra 6.1, sol 6.1, and astra 6. An exact model name gpt-<version>-<line>
+(e.g. gpt-6.1-sol) is used as given when the cache lists it as visible and its version is not below
+the floor of its line; otherwise start refuses it. The consent rules apply to the line of either
+form: astra always needs --approved, and efforts above high on costly lines need it too (the user's
+consent). The free luna line runs at any effort. The Codex usage limit is shared by all lines; a job
+that hits it ends as limit with the reset time, and continues on the same line by reply after the
+reset.
 Every wait is a heartbeat: with no heartbeat for ORPHAN_SECONDS the supervisor stops Codex.
 """
 import argparse
@@ -260,21 +264,56 @@ def version_of(slug, line):
     return tuple(int(x) for x in m.group(1).split(".")) if m else None
 
 
-def resolve_model(line):
+def model_line(model):
+    """The line a --model value names: the line itself, or the line of an exact model gpt-<version>-<line>."""
+    if model in FLOORS:
+        return model
+    for line in FLOORS:
+        if version_of(model, line) is not None:
+            return line
+    sys.exit(f"ERROR: {model!r} is neither a line ({', '.join(FLOORS)}) nor an exact model gpt-<version>-<line>")
+
+
+def floor_text(line):
+    return ".".join(map(str, FLOORS[line]))
+
+
+def read_models():
     cache = read_json(MODELS_CACHE)
     if cache is UNREADABLE or not cache:
         sys.exit(f"ERROR: cannot read {MODELS_CACHE}; run any codex command once to create it")
+    return cache.get("models") or []
+
+
+def newest_visible(models, line):
+    """The newest visible model of the line, never below the line's floor."""
     best = None
-    for m in cache.get("models") or []:
-        if m.get("visibility") != "list":
-            continue
+    for m in models:
         v = version_of(m.get("slug"), line)
-        if v is not None and v >= FLOORS[line] and (best is None or v > best[0]):
+        if m.get("visibility") == "list" and v is not None and v >= FLOORS[line] and (best is None or v > best[0]):
             best = (v, m)
     if best is None:
-        floor = ".".join(map(str, FLOORS[line]))
-        sys.exit(f"ERROR: no visible {line} model at version {floor} or newer in {MODELS_CACHE}")
-    m = best[1]
+        sys.exit(f"ERROR: no visible {line} model at version {floor_text(line)} or newer in {MODELS_CACHE}")
+    return best[1]
+
+
+def exact_model(models, slug, line):
+    """The model with exactly this slug: at or above the line's floor, listed in the cache, and visible."""
+    if version_of(slug, line) < FLOORS[line]:
+        sys.exit(f"ERROR: {slug} is below the {line} floor {floor_text(line)}")
+    m = next((m for m in models if m.get("slug") == slug), None)
+    if m is None:
+        sys.exit(f"ERROR: {slug} is not in {MODELS_CACHE}")
+    if m.get("visibility") != "list":
+        sys.exit(f"ERROR: {slug} is hidden in {MODELS_CACHE}")
+    return m
+
+
+def resolve_model(model):
+    """(slug, efforts) for a line name or an exact model name gpt-<version>-<line>."""
+    line = model_line(model)
+    models = read_models()
+    m = newest_visible(models, line) if model in FLOORS else exact_model(models, model, line)
     efforts = [e.get("effort") for e in m.get("supported_reasoning_levels") or []]
     return m["slug"], efforts
 
@@ -498,12 +537,12 @@ def cmd_session_hint(a):
 
 def cmd_start(a):
     project_denylist.refuse_if_blocked(DENYLIST_CATEGORY, home=HOME)
-    line = a.model
+    line = model_line(a.model)
     if line == "astra" and not a.approved:
         sys.exit("REFUSED: astra needs the user's explicit consent (--approved)")
     if a.effort not in FREE_EFFORTS and line not in FREE_LINES and not a.approved:
         sys.exit(f"REFUSED: effort {a.effort} is above high and needs the user's consent (--approved)")
-    slug, efforts = resolve_model(line)
+    slug, efforts = resolve_model(a.model)
     if a.effort not in efforts:
         sys.exit(f"ERROR: {slug} does not support effort {a.effort}; supported: {', '.join(efforts)}")
     prompt = take_prompt(a.prompt_file)
@@ -705,7 +744,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("start")
-    s.add_argument("--model", choices=sorted(FLOORS), default="terra")
+    s.add_argument("--model", default="terra",
+                   help="a line (luna, terra, sol, astra) or an exact model gpt-<version>-<line>, e.g. gpt-6.1-sol")
     s.add_argument("--effort", choices=ALL_EFFORTS, default="medium")
     s.add_argument("--prompt-file", required=True)
     s.add_argument("--cwd")

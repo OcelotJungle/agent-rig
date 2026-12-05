@@ -303,6 +303,78 @@ class TerraLineTest(unittest.TestCase):
         self.assertEqual(args_seen[0].model, "terra")
 
 
+class ExactModelTest(unittest.TestCase):
+    CACHE_MODELS = [
+        {"slug": "gpt-6.1-sol", "visibility": "list",
+         "supported_reasoning_levels": [{"effort": "high"}, {"effort": "xhigh"}]},
+        {"slug": "gpt-6.2-sol", "visibility": "list", "supported_reasoning_levels": [{"effort": "high"}]},
+        {"slug": "gpt-6-sol", "visibility": "list", "supported_reasoning_levels": [{"effort": "high"}]},
+        {"slug": "gpt-6.3-sol", "visibility": "hide", "supported_reasoning_levels": [{"effort": "high"}]},
+        {"slug": "gpt-6-astra", "visibility": "list", "supported_reasoning_levels": [{"effort": "high"}]},
+    ]
+
+    def write_cache(self, root):
+        cache = root / "models_cache.json"
+        cache.write_text(json.dumps({"models": self.CACHE_MODELS}), encoding="utf-8")
+        return cache
+
+    def start_model(self, model, effort="high", approved=False):
+        """Run cmd_start on a faked cache and return the state.json of the job it started."""
+        with tempfile.TemporaryDirectory(prefix="codex-run-exact-test-") as tmp:
+            root = Path(tmp)
+            cache = self.write_cache(root)
+            args = mock.Mock(model=model, effort=effort, approved=approved,
+                             prompt_file="unused", cwd=str(root), read_only=False)
+            with mock.patch.multiple(
+                    cr, MODELS_CACHE=cache, JOBS_DIR=root / "jobs",
+                    take_prompt=mock.Mock(return_value="task"), cleanup_old_jobs=mock.Mock()), \
+                    mock.patch.object(cr, "spawn_supervisor"), \
+                    redirect_stdout(io.StringIO()):
+                cr.cmd_start(args)
+                (job_dir,) = (root / "jobs").iterdir()
+                return cr.read_json(job_dir / "state.json")
+
+    def test_exact_slug_is_recorded_even_when_a_newer_model_is_visible(self):
+        state = self.start_model("gpt-6.1-sol")
+        self.assertEqual((state["line"], state["slug"]), ("sol", "gpt-6.1-sol"))
+
+    def test_exact_slug_returns_its_own_efforts(self):
+        with tempfile.TemporaryDirectory(prefix="codex-run-exact-test-") as tmp, \
+                mock.patch.object(cr, "MODELS_CACHE", self.write_cache(Path(tmp))):
+            self.assertEqual(cr.resolve_model("gpt-6.1-sol"), ("gpt-6.1-sol", ["high", "xhigh"]))
+
+    def test_unusable_exact_slugs_are_refused(self):
+        cases = [
+            ("gpt-7.0-sol", "ERROR: gpt-7.0-sol is not in"),
+            ("gpt-6.3-sol", "ERROR: gpt-6.3-sol is hidden"),
+            ("gpt-6-sol", "ERROR: gpt-6-sol is below the sol floor 6.1"),
+            ("gpt-6.1-moon", "ERROR: 'gpt-6.1-moon' is neither a line"),
+            ("foo", "ERROR: 'foo' is neither a line"),
+        ]
+        for model, message in cases:
+            with self.subTest(model=model), self.assertRaisesRegex(SystemExit, re.escape(message)):
+                self.start_model(model)
+
+    def test_exact_astra_slug_needs_approval_like_the_astra_line(self):
+        with self.assertRaisesRegex(SystemExit, "REFUSED"):
+            self.start_model("gpt-6-astra", approved=False)
+        state = self.start_model("gpt-6-astra", approved=True)
+        self.assertEqual((state["line"], state["slug"]), ("astra", "gpt-6-astra"))
+
+    def test_exact_slug_effort_above_high_needs_approval(self):
+        with self.assertRaisesRegex(SystemExit, "REFUSED"):
+            self.start_model("gpt-6.1-sol", effort="xhigh", approved=False)
+        self.assertEqual(self.start_model("gpt-6.1-sol", effort="xhigh", approved=True)["effort"], "xhigh")
+
+    def test_argparse_accepts_an_exact_model_name(self):
+        args_seen = []
+        with mock.patch.object(sys, "argv", ["codex-run.py", "start", "--model", "gpt-6.1-sol",
+                                             "--prompt-file", "prompt.md"]), \
+                mock.patch.object(cr, "cmd_start", side_effect=lambda args: args_seen.append(args)):
+            cr.main()
+        self.assertEqual(args_seen[0].model, "gpt-6.1-sol")
+
+
 FAKE_CODEX = Path(__file__).resolve().parent / "fake_codex.py"
 
 
