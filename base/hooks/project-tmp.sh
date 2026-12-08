@@ -97,7 +97,67 @@ if exclude="$(git -C "$root" rev-parse --git-path info/exclude 2>/dev/null)"; th
   done
 fi
 
-# 4) Cleanup: remove top-level entries in .tmp untouched for more than 3 days.
-find "$tmp" -mindepth 1 -maxdepth 1 ! -name claude -mtime +3 -exec rm -rf {} + 2>/dev/null
+# 4) Cleanup of .tmp, run from inside it so the top-level claude entry is pruned by its exact path. Links are never followed.
+#    a) Files and links older than 3 days, at any depth.
+#    b) Folders that were older than 3 days before (a) and are empty now, deepest first. The list is taken before (a)
+#       because deleting files bumps a folder's mtime. rmdir refuses non-empty folders; the final scans report what stayed.
+#    Output: a header and one path per entry that stayed behind or could not be read, on stdout for the session.
+(
+  export LC_ALL=C # find quotes paths in its error messages with plain ASCII quotes
+  declare -A reported_seen=()
+  declare -A is_stale=()
+  reported=()
+  stale_dirs=()
+  scanned=()
+  add_report() {
+    [ -n "${reported_seen[$1]+x}" ] && return
+    reported_seen[$1]=1
+    reported+=("$1")
+  }
+  # Runs find: its paths go to scanned[]; an unreadable folder ("find: './x': reason") goes to the report.
+  scan() {
+    local line rest
+    scanned=()
+    while IFS= read -r line; do
+      case "$line" in
+        "find: '"*)
+          rest="${line#"find: '"}"
+          add_report "${rest%"': "*}" ;;
+        *) scanned+=("$line") ;;
+      esac
+    done < <("$@" 2>&1)
+  }
+
+  if ! cd "$tmp" 2>/dev/null; then
+    add_report .
+  else
+    scan find . -mindepth 1 -path ./claude -prune -o -type d -mtime +3 -print
+    for dir in "${scanned[@]}"; do
+      is_stale[$dir]=1
+      stale_dirs+=("$dir")
+    done
+    find . -mindepth 1 -path ./claude -prune -o \( -type f -o -type l \) -mtime +3 -exec rm -f -- {} + 2>/dev/null
+    if [ "${#stale_dirs[@]}" -gt 0 ]; then
+      for ((i = ${#stale_dirs[@]} - 1; i >= 0; i--)); do printf '%s\0' "${stale_dirs[i]}"; done | xargs -0 rmdir 2>/dev/null
+    fi
+    scan find . -mindepth 1 -path ./claude -prune -o \( -type f -o -type l \) -mtime +3 -print
+    for entry in "${scanned[@]}"; do add_report "$entry"; done
+    scan find . -mindepth 1 -path ./claude -prune -o -type d -empty -print
+    for entry in "${scanned[@]}"; do
+      if [ -n "${is_stale[$entry]+x}" ]; then add_report "$entry"; fi
+    done
+  fi
+
+  if [ "${#reported[@]}" -gt 0 ]; then
+    shown=()
+    for entry in "${reported[@]}"; do shown+=("$tmp/${entry#./}"); done
+    echo "project-tmp: could not clean up these .tmp entries:"
+    if [ "$is_windows" = 1 ]; then
+      printf '%s\n' "${shown[@]}" | cygpath -m -f -
+    else
+      printf '%s\n' "${shown[@]}"
+    fi
+  fi
+)
 
 exit $failed

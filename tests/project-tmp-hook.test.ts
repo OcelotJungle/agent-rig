@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, lutimesSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
@@ -17,6 +17,15 @@ const POWERSHELL_ARGS_NAME = "powershell-args.txt";
 // The clone's own settings script, found next to the hook: base/hooks/project-tmp-settings.ps1.
 const SETTINGS_SCRIPT_PATTERN = /base[\\/]hooks[\\/]project-tmp-settings\.ps1$/;
 const WINDOWS_PLATFORM = "win32";
+const MS_PER_DAY = 86_400_000;
+// Older than the hook's 3-day cutoff.
+const OLD_DAYS = 10;
+const REPORT_PREFIX = "project-tmp:";
+const ICACLS_NAME = "icacls";
+// Denies the user deleting the folder and its children (the children inherit the deny).
+const DENY_DELETE_ENTRIES = "(OI)(CI)(DE,DC)";
+const READ_ONLY_DIR_MODE = 0o555;
+const WRITABLE_DIR_MODE = 0o755;
 
 // Stand-ins for Windows tools, so the Windows branch of the hook runs on any machine.
 // cygpath prints its last argument unchanged.
@@ -39,6 +48,59 @@ for arg in "$@"; do
 done
 exit 0
 `;
+
+const runHook = (scratch: string, project: string, overrides: Record<string, string | undefined> = {}) => {
+	const home = join(scratch, "home");
+	mkdirSync(home, { recursive: true });
+	const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+	const env: Record<string, string | undefined> = {
+		...process.env,
+		HOME: home,
+		CLAUDE_PROJECT_DIR: project,
+		TEMP: join(scratch, "foreign-temp"),
+		TMPDIR: join(scratch, "foreign-temp"),
+		TMP: join(scratch, "foreign-temp"),
+		[pathKey]: process.env[pathKey],
+		GIT_CEILING_DIRECTORIES: dirname(scratch),
+		...overrides,
+	};
+	const bash = process.platform === WINDOWS_PLATFORM ? WINDOWS_BASH : POSIX_BASH;
+	return spawnSync(bash, [HOOK_SCRIPT], { cwd: project, env, encoding: "utf8" });
+};
+
+// Environment for cleanup tests: the Bash temp already names the project .tmp, so only cleanup output shows.
+const cleanupEnv = (scratch: string, tmp: string): Record<string, string> => ({
+	CLAUDE_ENV_FILE: join(scratch, "claude-env"),
+	TEMP: tmp,
+	TMP: tmp,
+	TMPDIR: tmp,
+});
+
+const daysAgo = (days: number): Date => new Date(Date.now() - days * MS_PER_DAY);
+
+const backdate = (path: string, when: Date): void => {
+	utimesSync(path, when, when);
+};
+
+const toForwardSlashes = (path: string): string => path.replaceAll("\\", "/");
+
+// Makes a folder undeletable for the current user. Returns the function that undoes it.
+const lockFolder = (folder: string): (() => void) => {
+	if (process.platform === WINDOWS_PLATFORM) {
+		const user = userInfo().username;
+		runChecked(ICACLS_NAME, [folder, "/deny", `${user}:${DENY_DELETE_ENTRIES}`]);
+		return () => runChecked(ICACLS_NAME, [folder, "/remove:d", user]);
+	}
+	chmodSync(folder, READ_ONLY_DIR_MODE);
+	return () => chmodSync(folder, WRITABLE_DIR_MODE);
+};
+
+const runChecked = (command: string, args: string[]): void => {
+	const result = spawnSync(command, args, { encoding: "utf8" });
+	if (result.status !== PROCESS_SUCCESS) {
+		throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr}`);
+	}
+};
 
 describe("project-tmp.sh on the Windows branch", () => {
 	let scratch: string;
@@ -91,30 +153,11 @@ describe("project-tmp.sh SessionStart warnings", () => {
 		rmSync(scratch, { recursive: true, force: true });
 	});
 
-	const runHook = (project: string, overrides: Record<string, string | undefined> = {}) => {
-		const home = join(scratch, "home");
-		mkdirSync(home, { recursive: true });
-		const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
-		const env: Record<string, string | undefined> = {
-			...process.env,
-			HOME: home,
-			CLAUDE_PROJECT_DIR: project,
-			TEMP: join(scratch, "foreign-temp"),
-			TMPDIR: join(scratch, "foreign-temp"),
-			TMP: join(scratch, "foreign-temp"),
-			[pathKey]: process.env[pathKey],
-			GIT_CEILING_DIRECTORIES: dirname(scratch),
-			...overrides,
-		};
-		const bash = process.platform === WINDOWS_PLATFORM ? WINDOWS_BASH : POSIX_BASH;
-		return spawnSync(bash, [HOOK_SCRIPT], { cwd: project, env, encoding: "utf8" });
-	};
-
 	test("warns when CLAUDE_ENV_FILE is absent and inherited TEMP is foreign", () => {
 		const project = join(scratch, "project");
 		mkdirSync(project);
 
-		const result = runHook(project);
+		const result = runHook(scratch, project);
 
 		expect(result.stdout).toContain("WARNING:");
 		expect(result.stdout).toContain(join(scratch, "foreign-temp").replaceAll("\\", "/"));
@@ -128,7 +171,7 @@ describe("project-tmp.sh SessionStart warnings", () => {
 		mkdirSync(project);
 		writeFileSync(envFile, "");
 
-		const result = runHook(project, { CLAUDE_ENV_FILE: envFile });
+		const result = runHook(scratch, project, { CLAUDE_ENV_FILE: envFile });
 
 		expect(result.stdout).toBe("");
 		expect(readFileSync(envFile, "utf8")).toContain("# project-tmp hook");
@@ -139,7 +182,7 @@ describe("project-tmp.sh SessionStart warnings", () => {
 		mkdirSync(project);
 		const projectTemp = join(project, ".tmp");
 
-		const result = runHook(project, { TEMP: projectTemp, TMPDIR: projectTemp, TMP: projectTemp });
+		const result = runHook(scratch, project, { TEMP: projectTemp, TMPDIR: projectTemp, TMP: projectTemp });
 
 		expect(result.stdout).toBe("");
 	});
@@ -149,7 +192,7 @@ describe("project-tmp.sh SessionStart warnings", () => {
 		mkdirSync(project);
 		writeFileSync(join(project, ".claude"), "not a directory");
 
-		const result = runHook(project, { CLAUDE_ENV_FILE: join(scratch, "claude-env") });
+		const result = runHook(scratch, project, { CLAUDE_ENV_FILE: join(scratch, "claude-env") });
 
 		expect(result.stdout).toContain("WARNING:");
 		expect(result.stdout).toContain("settings.local.json step failed");
@@ -161,7 +204,7 @@ describe("project-tmp.sh SessionStart warnings", () => {
 		mkdirSync(project);
 		writeFileSync(join(project, ".tmp"), "not a directory");
 
-		const result = runHook(project);
+		const result = runHook(scratch, project);
 
 		expect(result.stdout).toContain("WARNING:");
 		expect(result.stdout).toContain("Creating project .tmp failed");
@@ -173,9 +216,118 @@ describe("project-tmp.sh SessionStart warnings", () => {
 		const home = join(scratch, "home");
 		mkdirSync(home);
 
-		const result = runHook(home, { CLAUDE_PROJECT_DIR: home });
+		const result = runHook(scratch, home, { CLAUDE_PROJECT_DIR: home });
 
 		expect(result.stdout).toBe("");
+	});
+});
+
+describe("project-tmp.sh cleanup of .tmp", () => {
+	let scratch: string;
+	let project: string;
+	let tmp: string;
+
+	beforeEach(() => {
+		scratch = mkdtempSync(join(tmpdir(), "project-tmp-cleanup-"));
+		project = join(scratch, "project");
+		tmp = join(project, ".tmp");
+		mkdirSync(tmp, { recursive: true });
+	});
+
+	afterEach(() => {
+		rmSync(scratch, { recursive: true, force: true });
+	});
+
+	test("deletes old files inside a fresh folder, keeps fresh files and the top-level claude entry", () => {
+		const vmin = join(tmp, "vmin");
+		const claude = join(tmp, "claude");
+		mkdirSync(vmin);
+		mkdirSync(claude);
+		const oldFile = join(vmin, "old.txt");
+		const claudeOld = join(claude, "old.txt");
+		writeFileSync(oldFile, "old");
+		writeFileSync(join(vmin, "fresh.txt"), "fresh");
+		writeFileSync(claudeOld, "kept");
+		backdate(oldFile, daysAgo(OLD_DAYS));
+		backdate(claudeOld, daysAgo(OLD_DAYS));
+		backdate(claude, daysAgo(OLD_DAYS));
+
+		const result = runHook(scratch, project, cleanupEnv(scratch, tmp));
+
+		expect(result.status).toBe(PROCESS_SUCCESS);
+		expect(result.stdout).toBe("");
+		expect(existsSync(oldFile)).toBe(false);
+		expect(existsSync(join(vmin, "fresh.txt"))).toBe(true);
+		expect(existsSync(vmin)).toBe(true);
+		expect(existsSync(claudeOld)).toBe(true);
+	});
+
+	test("removes old empty folders at any depth and folders emptied by the cleanup, keeps fresh empty folders", () => {
+		const work = join(tmp, "work");
+		mkdirSync(work);
+		const oldEmpty = join(work, "old-empty");
+		const freshEmpty = join(work, "fresh-empty");
+		const staleTree = join(work, "stale-tree");
+		const staleFile = join(staleTree, "old.txt");
+		mkdirSync(oldEmpty);
+		mkdirSync(freshEmpty);
+		mkdirSync(staleTree);
+		writeFileSync(staleFile, "old");
+		backdate(staleFile, daysAgo(OLD_DAYS));
+		backdate(staleTree, daysAgo(OLD_DAYS));
+		backdate(oldEmpty, daysAgo(OLD_DAYS));
+
+		const result = runHook(scratch, project, cleanupEnv(scratch, tmp));
+
+		expect(result.status).toBe(PROCESS_SUCCESS);
+		expect(result.stdout).toBe("");
+		expect(existsSync(oldEmpty)).toBe(false);
+		expect(existsSync(staleFile)).toBe(false);
+		expect(existsSync(staleTree)).toBe(false);
+		expect(existsSync(freshEmpty)).toBe(true);
+		expect(existsSync(work)).toBe(true);
+	});
+
+	test("names in the output an entry it cannot delete", () => {
+		const locked = join(tmp, "locked");
+		mkdirSync(locked);
+		const stuck = join(locked, "old.txt");
+		writeFileSync(stuck, "stuck");
+		backdate(stuck, daysAgo(OLD_DAYS));
+
+		const restore = lockFolder(locked);
+		try {
+			const result = runHook(scratch, project, cleanupEnv(scratch, tmp));
+
+			expect(result.status).toBe(PROCESS_SUCCESS);
+			const lines = result.stdout.split(/\r?\n/).filter(Boolean);
+			expect(lines).toHaveLength(2);
+			expect(lines[0]?.startsWith(REPORT_PREFIX)).toBe(true);
+			expect(lines[1]).toBe(toForwardSlashes(stuck));
+			expect(existsSync(stuck)).toBe(true);
+		} finally {
+			restore();
+		}
+	});
+
+	test("does not follow a junction or symlink into another folder", () => {
+		const outside = join(scratch, "outside");
+		mkdirSync(outside);
+		const far = join(outside, "far.txt");
+		writeFileSync(far, "far");
+		backdate(far, daysAgo(OLD_DAYS));
+		const work = join(tmp, "work");
+		mkdirSync(work);
+		const link = join(work, "link");
+		symlinkSync(outside, link, "junction");
+		lutimesSync(link, daysAgo(OLD_DAYS), daysAgo(OLD_DAYS));
+
+		const result = runHook(scratch, project, cleanupEnv(scratch, tmp));
+
+		expect(result.status).toBe(PROCESS_SUCCESS);
+		expect(result.stdout).toBe("");
+		expect(existsSync(far)).toBe(true);
+		expect(existsSync(link)).toBe(false);
 	});
 });
 
