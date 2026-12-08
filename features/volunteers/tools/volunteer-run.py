@@ -982,6 +982,20 @@ def take_prompt(path):
     return text
 
 
+def remove_job_folder(d):
+    """Delete a job folder, going on past errors; never raises. Returns the first error, or None."""
+    errors = []
+    if sys.version_info >= (3, 12):
+        def note(_func, _path, exc):
+            errors.append(exc)
+        shutil.rmtree(d, onexc=note)
+    else:
+        def note(_func, _path, exc_info):
+            errors.append(exc_info[1])
+        shutil.rmtree(d, onerror=note)
+    return errors[0] if errors else None
+
+
 def cleanup_old_jobs():
     if not JOBS_DIR.exists():
         return
@@ -991,7 +1005,9 @@ def cleanup_old_jobs():
             continue
         st = read_json(d / "state.json") or {}
         if st.get("status") in TERMINAL and st.get("updated", now()) < cutoff:
-            shutil.rmtree(d, ignore_errors=True)
+            error = remove_job_folder(d)
+            if error is not None:
+                print(f"WARNING: could not remove old job folder {d}: {error}", file=sys.stderr)
 
 
 def spawn_supervisor(d):

@@ -917,5 +917,35 @@ class CancelStopsJobChildrenTest(unittest.TestCase):
                 os.kill(int(text), KILL_SIGNAL)
 
 
+class CleanupOldJobsTest(unittest.TestCase):
+    """cleanup_old_jobs names an old job folder it could not remove on stderr and never raises."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="codex-run-test-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        patcher = mock.patch.object(cr, "JOBS_DIR", self.tmp)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_old_job_that_cannot_be_removed_is_named_on_stderr(self):
+        d = self.tmp / "old-job"
+        d.mkdir()
+        old = cr.now() - (cr.KEEP_JOBS_DAYS + 1) * 86400
+        cr.write_json(d / "state.json", {"job": "old-job", "status": "done", "updated": old})
+        error = PermissionError(13, "Access is denied", str(d))
+
+        def rmtree_that_fails(path, *args, onexc=None, onerror=None, **kwargs):
+            # without a hook (ignore_errors=True) the failure is swallowed silently
+            if onexc is not None:
+                onexc(os.rmdir, str(path), error)
+            elif onerror is not None:
+                onerror(os.rmdir, str(path), (type(error), error, None))
+
+        err = io.StringIO()
+        with mock.patch.object(cr.shutil, "rmtree", side_effect=rmtree_that_fails), mock.patch.object(sys, "stderr", err):
+            cr.cleanup_old_jobs()
+        self.assertEqual(err.getvalue(), f"WARNING: could not remove old job folder {d}: {error}\n")
+
+
 if __name__ == "__main__":
     unittest.main()

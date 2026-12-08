@@ -1369,5 +1369,35 @@ class JobObjectTests(unittest.TestCase):
         self.assertTrue(vr.pid_alive(child_pid[0]), "the detached child died with the job")
 
 
+class CleanupOldJobsTests(unittest.TestCase):
+    """cleanup_old_jobs names an old job folder it could not remove on stderr and never raises."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="volunteer-test-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        patcher = mock.patch.object(vr, "JOBS_DIR", self.tmp)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_old_job_that_cannot_be_removed_is_named_on_stderr(self):
+        d = self.tmp / "old-job"
+        d.mkdir()
+        old = vr.now() - (vr.KEEP_JOBS_DAYS + 1) * 86400
+        vr.write_json(d / "state.json", {"job": "old-job", "status": "done", "updated": old})
+        error = PermissionError(13, "Access is denied", str(d))
+
+        def rmtree_that_fails(path, *args, onexc=None, onerror=None, **kwargs):
+            # without a hook (ignore_errors=True) the failure is swallowed silently
+            if onexc is not None:
+                onexc(os.rmdir, str(path), error)
+            elif onerror is not None:
+                onerror(os.rmdir, str(path), (type(error), error, None))
+
+        err = io.StringIO()
+        with mock.patch.object(vr.shutil, "rmtree", side_effect=rmtree_that_fails), mock.patch.object(sys, "stderr", err):
+            vr.cleanup_old_jobs()
+        self.assertEqual(err.getvalue(), f"WARNING: could not remove old job folder {d}: {error}\n")
+
+
 if __name__ == "__main__":
     unittest.main()
