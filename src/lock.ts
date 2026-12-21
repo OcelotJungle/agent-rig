@@ -5,6 +5,10 @@ import type { Result } from "./result.js";
 import { atomicWrite, joinPath } from "./file-system.js";
 import { err, errorText, ok } from "./result.js";
 
+// IEEE-754 binary64 uses radix 2 and has 52 stored fraction bits.
+const BINARY64_RADIX = 2;
+const BINARY64_FRACTION_BITS = 52;
+
 // One initial probe and three retries allow transient process-query failures to clear without hanging callers indefinitely.
 const MAX_CONSECUTIVE_PROBE_FAILURES = 4;
 
@@ -27,6 +31,19 @@ export type LockDependencies = {
 export type LockHandle = { release(): Promise<Result<void>> };
 
 const isMissing = (error: unknown): boolean => typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+
+export const sameProcessStartTime = (left: number, right: number): boolean => {
+	if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+	if (left === right) return true;
+	if (Math.abs(left) <= Number.MAX_SAFE_INTEGER || Math.abs(right) <= Number.MAX_SAFE_INTEGER) return false;
+	const magnitude = Math.max(Math.abs(left), Math.abs(right));
+	const spacing = BINARY64_RADIX ** (Math.floor(Math.log2(magnitude)) - BINARY64_FRACTION_BITS);
+	// Windows .NET ticks are about 6.4e17, where this spacing is 128 ticks (12.8 microseconds). The helper floors
+	// to microseconds and the old lock rounded 100 ns ticks to binary64, so one spacing covers their worst disagreement.
+	// A reused Windows PID cannot land in that window: the old process object retains its PID until every handle closes,
+	// and the Windows object-ID allocator delays reusing freed IDs instead of immediately handing one back.
+	return Math.abs(left - right) <= spacing;
+};
 
 const parseOwner = (text: string): LockOwner | null => {
 	let value: unknown;
@@ -58,7 +75,7 @@ const ownerMayBeRunning = async (owner: LockOwner, dependencies: LockDependencie
 	try {
 		const start = await dependencies.process.ownerStartTime(owner.pid);
 		if (!start.ok) return start;
-		return ok(start.value === owner.startTime);
+		return ok(start.value !== null && sameProcessStartTime(start.value, owner.startTime));
 	} catch (error) {
 		return err(dependencies.messages.failure.unexpectedFailure(errorText(error)));
 	}

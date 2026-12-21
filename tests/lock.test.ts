@@ -18,6 +18,14 @@ const FIRST_PID = 11;
 const FIRST_START = 101;
 const SECOND_PID = 22;
 const SECOND_START = 202;
+// The old Windows code used Number() on this exact 100 ns tick string; its final five ticks are sub-microsecond.
+const LEGACY_WINDOWS_TICK_TEXT = "638000000000000065";
+// session_record floors those same ticks to 6 microseconds, or 638000000000000060 ticks.
+const WINDOWS_MICROSECOND_FLOOR_TICKS = 638_000_000_000_000_060n;
+// The fixture is in the 2^59 binade, where binary64 spacing is 2^(59 - 52) ticks.
+const WINDOWS_FIXTURE_BINARY64_SPACING_TICKS = 128;
+// One million 100 ns ticks is 100 ms, far outside the binary64 spacing of this timestamp.
+const WINDOWS_CLEARLY_DIFFERENT_OFFSET_TICKS = 1_000_000n;
 const UNKNOWN_ANSWERS_BEFORE_DEAD = 2;
 const HOLD_TURNS = 5;
 const STALE_TOKEN = `legacy-${DEAD_PID}-${DEAD_START}`;
@@ -78,6 +86,31 @@ const dependenciesFor = (
 });
 
 const liveOwners = (alive: Map<number, number>) => async (pid: number): Promise<Result<number | null>> => ok(alive.get(pid) ?? null);
+
+describe("legacy Windows lock owner timestamps", () => {
+	test("the boundary match is live and a clearly different start time is stale", async () => {
+		const liveOwnerFs = new MemoryFileSystem();
+		const legacyStartTime = Number(LEGACY_WINDOWS_TICK_TEXT);
+		const createdAtStartTime = Number(WINDOWS_MICROSECOND_FLOOR_TICKS);
+		// The old Number conversion rounds 638000000000000065 up, while the helper's microsecond floor rounds down.
+		expect(legacyStartTime - createdAtStartTime).toBe(WINDOWS_FIXTURE_BINARY64_SPACING_TICKS);
+		liveOwnerFs.seed(LOCK_PATH, JSON.stringify({ pid: SECOND_PID, startTime: legacyStartTime }));
+
+		const liveOwner = await tryAcquireLock(dependenciesFor(liveOwnerFs, FIRST_PID, FIRST_START, async () => ok(createdAtStartTime)));
+
+		expect(liveOwner).toEqual(ok(null));
+		expect(liveOwnerFs.files.get(LOCK_PATH)).toContain(`"pid":${SECOND_PID}`);
+
+		const staleOwnerFs = new MemoryFileSystem();
+		const reusedPidStartTime = Number(WINDOWS_MICROSECOND_FLOOR_TICKS + WINDOWS_CLEARLY_DIFFERENT_OFFSET_TICKS);
+		staleOwnerFs.seed(LOCK_PATH, JSON.stringify({ pid: SECOND_PID, startTime: legacyStartTime }));
+
+		const staleOwner = await tryAcquireLock(dependenciesFor(staleOwnerFs, FIRST_PID, FIRST_START, async () => ok(reusedPidStartTime)));
+
+		expect(staleOwner.ok && staleOwner.value !== null).toBe(true);
+		expect(staleOwnerFs.files.get(LOCK_PATH)).toContain(`"pid":${FIRST_PID}`);
+	});
+});
 
 describe("lock takeover of a stale lock", () => {
 	test("a delayed stale observer does not replace a newly acquired lock", async () => {

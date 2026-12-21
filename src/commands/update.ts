@@ -24,7 +24,7 @@ import { joinPath } from "../file-system.js";
 import { err, errorText, ok } from "../result.js";
 import { runPending, runUpdate } from "../update/update.js";
 import { applyRig } from "../apply.js";
-import { tryAcquireLock } from "../lock.js";
+import { sameProcessStartTime, tryAcquireLock } from "../lock.js";
 import { inspectRig } from "./check.js";
 import { PROCESS_SUCCESS_EXIT_CODE } from "../ports.js";
 import { installMissingPrograms } from "./programs.js";
@@ -132,12 +132,13 @@ const parentHoldsLock = async (runtime: RuntimePorts, parent: LockOwner): Promis
 	} catch {
 		return err(messages.updateCommand.stepLockMissing());
 	}
+	// The parent argument is copied from this exact lock record; only the process-table check below crosses timestamp precision.
 	if (!isObject(owner) || owner.pid !== parent.pid || owner.startTime !== parent.startTime) {
 		return err(messages.updateCommand.stepLockOtherProcess());
 	}
 	const startTime = await runtime.lock.process.ownerStartTime(parent.pid);
 	if (!startTime.ok) return startTime;
-	if (startTime.value !== parent.startTime) {
+	if (startTime.value === null || !sameProcessStartTime(startTime.value, parent.startTime)) {
 		return err(messages.updateCommand.stepParentExited());
 	}
 	return ok(undefined);

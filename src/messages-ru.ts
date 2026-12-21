@@ -325,7 +325,6 @@ export const ru: Messages = {
 		processGroupsUnavailable: (): string => "Группы процессов недоступны в Windows",
 		procStatUnreadable: (pid: number): string => `Не удалось прочитать /proc/${pid}/stat`,
 		procStartUnreadable: (pid: number): string => `Не удалось прочитать время запуска в /proc/${pid}/stat`,
-		startTimeUnexpectedPowershell: (text: string): string => `Неожиданное время запуска от powershell: ${text}`,
 		startTimeUnexpectedPs: (text: string): string => `Неожиданное время запуска от ps: ${text}`,
 		startTimeUnsupported: (host: string): string => `Время запуска процесса не поддерживается на ${host}`,
 		downloadFailed: (status: number): string => `Загрузка завершилась ошибкой HTTP ${status}`,

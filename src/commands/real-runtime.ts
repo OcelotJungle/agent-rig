@@ -59,6 +59,12 @@ const UPDATE_BRANCH = "main";
 const NO_LOCAL_COMMITS = 0;
 const USER_RUNTIME_ROOT = "/run/user";
 const SYSTEMCTL_INACTIVE_EXIT_CODE = 3;
+// .NET DateTime and FILETIME count 100 ns intervals; one millisecond has 10,000 such intervals.
+const WINDOWS_TICKS_PER_MILLISECOND = 10_000n;
+// The helper prints six fractional decimal places, so one microsecond is ten 100 ns intervals.
+const WINDOWS_TICKS_PER_MICROSECOND = 10n;
+// .NET ticks start at 0001-01-01; this is the tick count at the Unix epoch, 1970-01-01.
+const WINDOWS_DOTNET_TICKS_AT_UNIX_EPOCH = 621_355_968_000_000_000n;
 
 type ReleaseAsset = { name: string; url: string };
 
@@ -281,17 +287,60 @@ export const createFileSystem = (messages: Messages, hostKind: HostPlatform = ho
 	uniqueSuffix: () => `${Date.now()}-${randomUUID()}`,
 });
 
+const processTableOutput = async (
+	mode: readonly string[],
+	processPorts: Pick<ProcessPorts, "run">,
+	messages: Messages,
+	hostName: NodeJS.Platform = hostPlatform(),
+): Promise<Result<string>> => {
+	const python = hostName === "win32" ? "python" : "python3";
+	const script = fileURLToPath(new URL("../../base/hooks/session_record.py", import.meta.url));
+	const result = await processPorts.run(python, ["-I", script, ...mode]);
+	if (!result.ok) return result;
+	if (result.value.exitCode !== PROCESS_SUCCESS_EXIT_CODE) return err(result.value.stderr || messages.failure.processTableQueryFailed());
+	return ok(result.value.stdout);
+};
+
+const parseCreatedAt = (text: string, pids: readonly number[], messages: Messages): Result<Record<string, string | null>> => {
+	try {
+		const value: unknown = JSON.parse(text);
+		if (typeof value !== "object" || value === null || Array.isArray(value)) return err(messages.failure.processTableInvalid());
+		const times: Record<string, string | null> = {};
+		for (const [key, time] of Object.entries(value)) {
+			if (time !== null && typeof time !== "string") return err(messages.failure.processTableInvalid());
+			times[key] = time;
+		}
+		if (pids.some((pid) => !Object.hasOwn(times, String(pid)))) return err(messages.failure.processTableIncomplete());
+		return ok(times);
+	} catch { return err(messages.failure.processTableInvalid()); }
+};
+
+const readCreatedAt = async (
+	pids: readonly number[],
+	processPorts: Pick<ProcessPorts, "run">,
+	messages: Messages,
+	hostName: NodeJS.Platform = hostPlatform(),
+): Promise<Result<Record<string, string | null>>> => {
+	if (pids.length === 0) return ok({});
+	const table = await processTableOutput(["created-at", ...pids.map(String)], processPorts, messages, hostName);
+	return table.ok ? parseCreatedAt(table.value, pids, messages) : table;
+};
+
+const windowsTicksFromIsoMicroseconds = (text: string, messages: Messages): Result<number> => {
+	const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})\.(\d{6})Z$/.exec(text);
+	const second = match?.[1];
+	const microseconds = match?.[2];
+	if (second === undefined || microseconds === undefined) return err(messages.failure.processTableInvalid());
+	const milliseconds = Date.parse(`${second}Z`);
+	if (!Number.isFinite(milliseconds) || new Date(milliseconds).toISOString() !== `${second}.000Z`) return err(messages.failure.processTableInvalid());
+	const ticks = BigInt(milliseconds) * WINDOWS_TICKS_PER_MILLISECOND
+		+ BigInt(microseconds) * WINDOWS_TICKS_PER_MICROSECOND
+		+ WINDOWS_DOTNET_TICKS_AT_UNIX_EPOCH;
+	return ok(Number(ticks));
+};
+
 const createProcessPorts = (pathEnvironment: string, language: Language): ProcessPorts => {
 	const messages = messagesFor(language);
-	// The host's process table, asked of session_record.py in one of its modes (`created-at <pid>...`, `list`); its stdout on success.
-	const processTableOutput = async (mode: readonly string[]): Promise<Result<string>> => {
-		const python = hostPlatform() === "win32" ? "python" : "python3";
-		const script = fileURLToPath(new URL("../../base/hooks/session_record.py", import.meta.url));
-		const result = await ports.run(python, ["-I", script, ...mode]);
-		if (!result.ok) return result;
-		if (result.value.exitCode !== PROCESS_SUCCESS_EXIT_CODE) return err(result.value.stderr || messages.failure.processTableQueryFailed());
-		return ok(result.value.stdout);
-	};
 	const ports: ProcessPorts = {
 	run: (command: string, args: readonly string[], options?: ProcessOptions) => runProcess(pathEnvironment, command, args, messages, options),
 	spawnDetached: (command, graceMs, stderrLimit, stderrPath, options) => spawnDetached(command, graceMs, stderrLimit, stderrPath, language, options),
@@ -381,26 +430,11 @@ const createProcessPorts = (pathEnvironment: string, language: Language): Proces
 		return result.ok ? ok(undefined) : result;
 	},
 	listProcesses: async (): Promise<Result<ProcessEntry[]>> => {
-		const table = await processTableOutput(["list"]);
+		const table = await processTableOutput(["list"], ports, messages);
 		return table.ok ? parseProcessTable(table.value, messages) : table;
 	},
 	readConsoleText: (pid: number): Promise<Result<string>> => readConsoleText(ports, messages, hostPlatform(), pid),
-	createdAt: async (pids: readonly number[]): Promise<Result<Record<string, string | null>>> => {
-		if (pids.length === 0) return ok({});
-		const table = await processTableOutput(["created-at", ...pids.map(String)]);
-		if (!table.ok) return table;
-		try {
-			const value: unknown = JSON.parse(table.value);
-			if (typeof value !== "object" || value === null || Array.isArray(value)) return err(messages.failure.processTableInvalid());
-			const times: Record<string, string | null> = {};
-			for (const [key, time] of Object.entries(value)) {
-				if (time !== null && typeof time !== "string") return err(messages.failure.processTableInvalid());
-				times[key] = time;
-			}
-			if (pids.some((pid) => !Object.hasOwn(times, String(pid)))) return err(messages.failure.processTableIncomplete());
-			return ok(times);
-		} catch { return err(messages.failure.processTableInvalid()); }
-	},
+	createdAt: (pids: readonly number[]): Promise<Result<Record<string, string | null>>> => readCreatedAt(pids, ports, messages),
 	isAvailable: async (command: string): Promise<boolean> => {
 		if (command.includes("/") || command.includes("\\")) {
 			try {
@@ -441,15 +475,11 @@ export const ownerStartTime = async (
 		}
 	}
 	if (hostName === "win32") {
-		const script = `try { $p = Get-Process -Id ${pid} -ErrorAction Stop; Write-Output ('present ' + $p.StartTime.ToUniversalTime().Ticks) } catch { if ($_.FullyQualifiedErrorId -eq 'NoProcessFoundForGivenId,Microsoft.PowerShell.Commands.GetProcessCommand') { Write-Output 'absent' } else { [Console]::Error.WriteLine($_.ToString()); exit 1 } }`;
-		const result = await processPorts.run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
-		if (!result.ok) return err(result.error);
-		if (result.value.exitCode !== PROCESS_SUCCESS_EXIT_CODE) return err(result.value.stderr || messages.failure.powershellExited(result.value.exitCode));
-		const text = result.value.stdout.trim();
-		if (text === "absent") return ok(null);
-		if (!/^present \d+$/.test(text)) return err(messages.failure.startTimeUnexpectedPowershell(text));
-		const ticks = Number(text.slice("present ".length));
-		return Number.isFinite(ticks) ? ok(ticks) : err(messages.failure.startTimeUnexpectedPowershell(text));
+		const times = await readCreatedAt([pid], processPorts, messages, hostName);
+		if (!times.ok) return times;
+		const createdAt = times.value[String(pid)];
+		if (createdAt === undefined) return err(messages.failure.processTableIncomplete());
+		return createdAt === null ? ok(null) : windowsTicksFromIsoMicroseconds(createdAt, messages);
 	}
 	if (hostName === "darwin") {
 		// BSD ps prints lstart in the user's locale; LC_ALL=C keeps the English format that Date.parse reads.

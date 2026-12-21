@@ -2,13 +2,11 @@ import type { ProcessOptions, ProcessOutput } from "../src/ports.js";
 import type { Result } from "../src/result.js";
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { spawn } from "node:child_process";
 import { promises as nodeFs } from "node:fs";
 import { chmod, lstat, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFileSystem, ownerStartTime } from "../src/commands/real-runtime.js";
-import { runProcess } from "../src/commands/process-runner.js";
 import { atomicWrite } from "../src/file-system.js";
 import { err, ok } from "../src/result.js";
 import { MemoryFileSystem } from "./fakes/memory-runtime.js";
@@ -18,7 +16,11 @@ const TEST_MESSAGES = messagesFor("en");
 
 const PRIVATE_MODE = 0o600;
 const MODE_MASK = 0o777;
-const WINDOWS_TICKS = 638_000_000_000_000_000;
+// A stable fake PID keeps the created-at port test independent from live processes.
+const WINDOWS_TEST_PID = 42;
+// This helper timestamp is 2022-09-28T22:13:20.000006Z, which is .NET tick 638000000000000060.
+const WINDOWS_CREATED_AT = "2022-09-28T22:13:20.000006Z";
+const WINDOWS_CREATED_AT_TICKS = 638_000_000_000_000_060n;
 const LINUX_ABSENT_PID = 2_000_000_000;
 const IS_POSIX = process.platform !== "win32";
 
@@ -233,38 +235,38 @@ describe("owner start time", () => {
 	const runner = (answer: Result<ProcessOutput>) => ({ run: async (): Promise<Result<ProcessOutput>> => answer });
 	const output = (stdout: string, exitCode = 0, stderr = ""): Result<ProcessOutput> => ok({ stdout, stderr, exitCode });
 
-	test("windows: a failed PowerShell is unknown, never 'no such process'", async () => {
-		expect((await ownerStartTime(1, runner(err("spawn failed")), TEST_MESSAGES, "win32")).ok).toBe(false);
-		expect((await ownerStartTime(1, runner(output("", 1, "denied")), TEST_MESSAGES, "win32")).ok).toBe(false);
-		expect((await ownerStartTime(1, runner(output("garbage")), TEST_MESSAGES, "win32")).ok).toBe(false);
+	test("windows: owner start time uses session_record created-at and returns .NET ticks", async () => {
+		const calls: Array<{ command: string; args: readonly string[] }> = [];
+		const fake = {
+			run: async (command: string, args: readonly string[]): Promise<Result<ProcessOutput>> => {
+				calls.push({ command, args });
+				return output(JSON.stringify({ [String(WINDOWS_TEST_PID)]: WINDOWS_CREATED_AT }));
+			},
+		};
+
+		expect(await ownerStartTime(WINDOWS_TEST_PID, fake, TEST_MESSAGES, "win32")).toEqual(ok(Number(WINDOWS_CREATED_AT_TICKS)));
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.command).toBe("python");
+		expect(calls[0]?.args.slice(0, 1)).toEqual(["-I"]);
+		expect(calls[0]?.args[1]).toContain("session_record.py");
+		expect(calls[0]?.args.slice(-2)).toEqual(["created-at", String(WINDOWS_TEST_PID)]);
 	});
 
-	test("windows: the probe explicitly reports a missing process", async () => {
-		expect(await ownerStartTime(1, runner(output("absent\r\n")), TEST_MESSAGES, "win32")).toEqual(ok(null));
-		expect((await ownerStartTime(1, runner(output("")), TEST_MESSAGES, "win32")).ok).toBe(false);
-		expect((await ownerStartTime(1, runner(output("", 1)), TEST_MESSAGES, "win32")).ok).toBe(false);
+	test("windows: created-at reports an absent PID as null", async () => {
+		const fake = { run: async (): Promise<Result<ProcessOutput>> => output(JSON.stringify({ [String(WINDOWS_TEST_PID)]: null })) };
+		expect(await ownerStartTime(WINDOWS_TEST_PID, fake, TEST_MESSAGES, "win32")).toEqual(ok(null));
 	});
 
-	test("windows: the missing PID script handles PowerShell's nonzero not-found result", async () => {
-		const fake = { run: async (_command: string, args: readonly string[]): Promise<Result<ProcessOutput>> =>
-			args.some((arg) => arg.includes("NoProcessFoundForGivenId") && arg.includes("-ErrorAction Stop"))
-				? output("absent") : output("", 1) };
-		expect(await ownerStartTime(1, fake, TEST_MESSAGES, "win32")).toEqual(ok(null));
-	});
-
-	test.skipIf(process.platform !== "win32")("windows: real probe distinguishes an exited child from this process", async () => {
-		const child = spawn(process.execPath, ["-e", ""], { windowsHide: true, stdio: "ignore" });
-		const pid = child.pid;
-		if (pid === undefined) throw new Error("child did not start");
-		await new Promise<void>((resolve, reject) => { child.once("exit", () => resolve()); child.once("error", reject); });
-		const real = { run: (command: string, args: readonly string[], options?: ProcessOptions) => runProcess(process.env.PATH ?? "", command, args, TEST_MESSAGES, options) };
-		expect(await ownerStartTime(pid, real, TEST_MESSAGES, "win32")).toEqual(ok(null));
-		const own = await ownerStartTime(process.pid, real, TEST_MESSAGES, "win32");
-		expect(own.ok && typeof own.value === "number").toBe(true);
-	});
-
-	test("windows: ticks are returned as the start time", async () => {
-		expect(await ownerStartTime(1, runner(output(`present ${WINDOWS_TICKS}\r\n`)), TEST_MESSAGES, "win32")).toEqual(ok(WINDOWS_TICKS));
+	test("windows: a failed created-at helper remains an error", async () => {
+		const calls: string[] = [];
+		const fake = {
+			run: async (command: string): Promise<Result<ProcessOutput>> => {
+				calls.push(command);
+				return err("helper failed");
+			},
+		};
+		expect(await ownerStartTime(WINDOWS_TEST_PID, fake, TEST_MESSAGES, "win32")).toEqual(err("helper failed"));
+		expect(calls).toEqual(["python"]);
 	});
 
 	test("linux: a missing /proc entry means no such process, any other failure is unknown", async () => {

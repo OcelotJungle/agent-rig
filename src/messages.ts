@@ -340,7 +340,6 @@ export const en = {
 		processGroupsUnavailable: (): string => "Process groups are not available on Windows",
 		procStatUnreadable: (pid: number): string => `Unreadable /proc/${pid}/stat`,
 		procStartUnreadable: (pid: number): string => `Unreadable start time in /proc/${pid}/stat`,
-		startTimeUnexpectedPowershell: (text: string): string => `Unexpected start time from powershell: ${text}`,
 		startTimeUnexpectedPs: (text: string): string => `Unexpected start time from ps: ${text}`,
 		startTimeUnsupported: (host: string): string => `Process start time is not supported on ${host}`,
 		downloadFailed: (status: number): string => `Download failed with HTTP ${status}`,
