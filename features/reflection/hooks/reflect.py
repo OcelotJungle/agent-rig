@@ -55,7 +55,6 @@ CONVERSATION_BUDGET = 40_000
 RULES_LIMIT = 64_000  # The expanded global rules are about 45,170 characters on this machine.
 IMPORT_DEPTH = 5  # https://code.claude.com/docs/en/memory: recursive imports, at most five hops.
 PRIOR_LIMIT = 20_000  # Bound history independently of the conversation window.
-BRANCH_TIMEOUT = 2  # Seconds; state must not hold the Stop hook indefinitely.
 TEXT_LIMIT = 3_000
 OLD_TEXT_LIMIT = 800
 EVENT_LIMIT = 400
@@ -369,16 +368,16 @@ def prior_reflections(transcript: Path) -> str:
 def session_state(cwd: str) -> str:
     try:
         result = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=cwd,
-                                capture_output=True, text=True, encoding="utf-8", timeout=BRANCH_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
-        return "(none)"
-    if result.returncode != 0:
-        try:
+                                capture_output=True, text=True, encoding="utf-8")
+        if result.returncode != 0:
             result = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], cwd=cwd,
-                                    capture_output=True, text=True, encoding="utf-8", timeout=BRANCH_TIMEOUT)
-        except (OSError, subprocess.TimeoutExpired):
-            return "(none)"
-    return f"git branch: {clip(result.stdout.strip(), TEXT_LIMIT)}" if result.returncode == 0 and result.stdout.strip() else "(none)"
+                                    capture_output=True, text=True, encoding="utf-8")
+    except OSError as error:
+        # git could not start: the branch is unknown, not absent. No deadline here: the hook runs detached
+        # (asyncRewake) and its own outer timeout ends a hung git.
+        return f"git branch: unknown (git did not start: {clip(str(error), TEXT_LIMIT)})"
+    branch = result.stdout.strip()
+    return f"git branch: {clip(branch, TEXT_LIMIT)}" if result.returncode == 0 and branch else "(none)"
 
 
 def feature_enabled(name: str) -> bool:

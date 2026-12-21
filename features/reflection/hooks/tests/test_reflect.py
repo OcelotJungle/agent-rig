@@ -81,6 +81,40 @@ class ProjectCase(unittest.TestCase):
         return (REFLECT.TURNS_DIR / "probe.input.txt").read_text(encoding="utf-8")
 
 
+class SessionStateTests(ProjectCase):
+    def test_git_start_failure_is_reported_as_an_unknown_branch(self):
+        error = FileNotFoundError("git not found")
+        with mock.patch.object(REFLECT.subprocess, "run", side_effect=error):
+            state = REFLECT.session_state(str(self.project))
+
+        self.assertIn("git branch: unknown", state)
+        self.assertIn("git not found", state)
+
+    def test_git_call_has_no_branch_specific_timeout(self):
+        result = subprocess.CompletedProcess(["git"], 0, stdout="feature-x\n", stderr="")
+        with mock.patch.object(REFLECT.subprocess, "run", return_value=result) as run:
+            state = REFLECT.session_state(str(self.project))
+
+        self.assertEqual(state, "git branch: feature-x")
+        self.assertNotIn("timeout", run.call_args.kwargs)
+
+    def test_not_a_repository_remains_none(self):
+        result = subprocess.CompletedProcess(
+            ["git"], 128, stdout="", stderr="fatal: not a git repository"
+        )
+        with mock.patch.object(REFLECT.subprocess, "run", side_effect=[result, result]):
+            state = REFLECT.session_state(str(self.project))
+
+        self.assertEqual(state, "(none)")
+
+    def test_detached_head_without_a_symbolic_name_remains_none(self):
+        result = subprocess.CompletedProcess(["git"], 1, stdout="", stderr="")
+        with mock.patch.object(REFLECT.subprocess, "run", side_effect=[result, result]):
+            state = REFLECT.session_state(str(self.project))
+
+        self.assertEqual(state, "(none)")
+
+
 class AnalysisLineTests(ProjectCase):
     def test_line_says_ok_for_a_valid_file_when_the_feature_is_on(self):
         self.set_feature(True)
