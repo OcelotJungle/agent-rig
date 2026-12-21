@@ -80,14 +80,6 @@ class ListModeTests(unittest.TestCase):
         with mock.patch.object(RECORD, "load_process_table", return_value=(None, "query failed")), mock.patch("sys.stderr", new_callable=io.StringIO):
             self.assertNotEqual(RECORD.main(["session_record.py", "list"]), 0)
 
-    def test_windows_query_asks_for_the_command_line_only_when_told_to(self):
-        self.assertNotIn("CommandLine", RECORD.windows_table_command(False))
-        self.assertIn("CommandLine", RECORD.windows_table_command(True))
-
-    def test_windows_rows_carry_the_command_line(self):
-        text = json.dumps([{"ProcessId": 7, "ParentProcessId": 4, "Name": "cmd.exe", "CommandLine": "cmd.exe /c x", "Created": 116444736010000000}])
-        self.assertEqual(RECORD.parse_windows_table(text)[7].command_line, "cmd.exe /c x")
-
 
 class ResolveClaudeTests(unittest.TestCase):
     def test_claude_pid_that_is_a_claude_ancestor_wins_over_the_nearest_one(self):
@@ -151,54 +143,43 @@ class ResolveClaudeTests(unittest.TestCase):
 
 
 class WindowsTableTests(unittest.TestCase):
-    def test_parses_an_array_and_converts_the_filetime(self):
-        # FILETIME 116444736000000000 is 1970-01-01T00:00:00Z; one second later is 10,000,000 units.
-        text = json.dumps([{"ProcessId": 300, "ParentProcessId": 400, "Name": "claude.exe", "Created": 116444736010000000}])
-        self.assertEqual(RECORD.parse_windows_table(text), {300: Process(pid=300, parent=400, name="claude.exe", created_us=SECOND_US)})
-
-    def test_parses_a_single_object_that_powershell_prints_without_brackets(self):
-        text = json.dumps({"ProcessId": 5, "ParentProcessId": 4, "Name": "System", "Created": 116444736010000000})
-        self.assertEqual(sorted(RECORD.parse_windows_table(text)), [5])
-
-    def test_zero_creation_time_is_unknown(self):
-        text = json.dumps({"ProcessId": 4, "ParentProcessId": 0, "Name": "System", "Created": 0})
-        self.assertIsNone(RECORD.parse_windows_table(text)[4].created_us)
-
-    def test_empty_output_is_an_error(self):
-        with self.assertRaises(ValueError):
-            RECORD.parse_windows_table("")
-
-    def test_timeout_is_ten_seconds_with_no_stdin_and_gives_an_error(self):
-        seen = {}
-
-        def fake_run(args, **kwargs):
-            seen.update(kwargs)
-            raise subprocess.TimeoutExpired(args, kwargs["timeout"])
-
-        table_result, error = RECORD.windows_process_table(run=fake_run)
-        self.assertIsNone(table_result)
-        self.assertIn("process table", error)
-        self.assertEqual(RECORD.POWERSHELL_TIMEOUT_SECONDS, 10)
-        self.assertEqual(seen["timeout"], RECORD.POWERSHELL_TIMEOUT_SECONDS)
-        self.assertIs(seen["stdin"], subprocess.DEVNULL)
-
-    def test_successful_run_is_parsed(self):
-        payload = json.dumps([{"ProcessId": 300, "ParentProcessId": 400, "Name": "claude.exe", "Created": 116444736010000000}])
-
-        def fake_run(args, **kwargs):
-            return subprocess.CompletedProcess(args, 0, stdout=payload.encode("utf-8"), stderr=b"")
-
-        table_result, error = RECORD.windows_process_table(run=fake_run)
+    @unittest.skipUnless(sys.platform == "win32", "Windows process table")
+    def test_reads_self_without_powershell(self):
+        with mock.patch.dict(os.environ, {"PATH": ""}):
+            table_result, error = RECORD.load_process_table()
         self.assertIsNone(error)
-        self.assertEqual(table_result[300].name, "claude.exe")
+        process = table_result[os.getpid()]
+        self.assertEqual(process.parent, os.getppid())
+        self.assertIsNotNone(process.created_us)
 
-    def test_nonzero_exit_gives_an_error(self):
-        def fake_run(args, **kwargs):
-            return subprocess.CompletedProcess(args, 1, stdout=b"", stderr=b"boom")
+    @unittest.skipUnless(sys.platform == "win32", "Windows protected process")
+    def test_created_at_mode_reports_system_process_time(self):
+        with mock.patch.dict(os.environ, {"PATH": ""}), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(RECORD.main(["x", "created-at", "4"]), 0)
+        self.assertIsNotNone(json.loads(output.getvalue())["4"])
 
-        table_result, error = RECORD.windows_process_table(run=fake_run)
-        self.assertIsNone(table_result)
-        self.assertIsNotNone(error)
+    @unittest.skipUnless(sys.platform == "win32", "Windows process command line")
+    def test_reads_own_command_line_when_requested(self):
+        with mock.patch.dict(os.environ, {"PATH": ""}):
+            table_result, error = RECORD.load_process_table(with_command_line=True)
+        self.assertIsNone(error)
+        self.assertIn("unittest", table_result[os.getpid()].command_line.lower())
+
+    def test_filetime_submicrosecond_digits_match_wmi_truncation(self):
+        created = RECORD.FILETIME_EPOCH_100NS + 123456789
+        wmi_truncated = RECORD.FILETIME_EPOCH_100NS + 123456780
+        self.assertEqual(
+            RECORD.iso_micro_from_us(RECORD.created_us_from_filetime(created)),
+            RECORD.iso_micro_from_us(RECORD.created_us_from_filetime(wmi_truncated)),
+        )
+
+    @unittest.skipUnless(RECORD.ctypes.sizeof(RECORD.ctypes.c_void_p) == 8, "64-bit process layout")
+    def test_system_process_information_offsets_match_windows_x64(self):
+        process_info = RECORD.SystemProcessInformation
+        self.assertEqual(process_info.create_time.offset, 0x20)
+        self.assertEqual(process_info.image_name.offset, 0x38)
+        self.assertEqual(process_info.unique_process_id.offset, 0x50)
+        self.assertEqual(process_info.inherited_from_unique_process_id.offset, 0x58)
 
 
 class LinuxTableTests(unittest.TestCase):

@@ -108,8 +108,8 @@ Write rules:
 
 PID rule: the walk starts at the hook's parent process and goes up the process tree. `CLAUDE_PID` is used only if it names
 a `claude.exe` (or `claude`) that is an ancestor of the hook; otherwise the nearest Claude ancestor is taken. Wrappers
-(`cswap`, `cmd`, `bash`) are never chosen. The process table comes from PowerShell `Get-CimInstance Win32_Process` on
-Windows (10 seconds, stdin closed) and from `/proc` on Linux. Elsewhere the record holds `pid` null and a `pid_error`.
+(`cswap`, `cmd`, `bash`) are never chosen. The process table comes from in-process `NtQuerySystemInformation` on
+Windows and from `/proc` on Linux. Elsewhere the record holds `pid` null and a `pid_error`.
 Evidence: `docs/research/claude-pid-from-hook.md`.
 
 Known limits: macOS is not covered; a Claude Code installed through npm (a `node` process) is not matched; the account

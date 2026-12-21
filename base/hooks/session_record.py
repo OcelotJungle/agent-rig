@@ -6,14 +6,14 @@ Run by the SessionStart and SessionEnd hooks as `python -I session_record.py sta
 is a claude ancestor of the hook, otherwise the nearest claude ancestor. It also deletes process files whose process is
 gone and turns a still-running legacy pid of the record into a process file. `end` deletes only its own process file.
 The hook prints nothing and always exits 0.
-Process table: PowerShell Get-CimInstance on Windows, /proc on Linux. Other systems get pid null and a pid_error.
+Process table: NtQuerySystemInformation in-process on Windows, /proc on Linux. Other systems get pid null and a pid_error.
 Two more modes print JSON and exit 1 on failure: `created-at <pid>...` (creation time per pid) and `list` (every process with its command line).
 """
 import contextlib
+import ctypes
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -21,23 +21,52 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
-POWERSHELL_TIMEOUT_SECONDS = 10
 MAX_ANCESTOR_DEPTH = 64
 FILETIME_EPOCH_100NS = 116444736000000000
 FILETIME_TICKS_PER_US = 10
 SECOND_US = 1000000
+SYSTEM_PROCESS_INFORMATION_CLASS = 5
+PROCESS_COMMAND_LINE_INFORMATION_CLASS = 60
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STATUS_SUCCESS = 0
+STATUS_INFO_LENGTH_MISMATCH = 0xC0000004
+STATUS_BUFFER_TOO_SMALL = 0xC0000023
+PROCESS_TABLE_BUFFER_SIZE = 65536
+PROCESS_COMMAND_LINE_BUFFER_SIZE = 4096
+LARGE_INTEGER = ctypes.c_int64
 CLAUDE_NAMES = ("claude.exe", "claude")
 EVENTS = ("start", "end")
 SESSIONS_DIR_PARTS = (".agent-rig", "sessions")
 PROCESSES_DIR_NAME = "processes"
 PROC_STAT_STARTTIME_INDEX = 19
 PROC_STAT_PPID_INDEX = 1
-WINDOWS_TABLE_COLUMNS = "ProcessId,ParentProcessId,Name,"
-# The command line is asked only by the `list` mode: the hooks and `created-at` do not need it, and it is the largest column.
-WINDOWS_COMMAND_LINE_COLUMN = "CommandLine,"
-WINDOWS_TABLE_TAIL = "@{n='Created';e={if($_.CreationDate){$_.CreationDate.ToFileTimeUtc()}else{0}}} | ConvertTo-Json -Compress"
-WINDOWS_TABLE_PREFIX = "$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | Select-Object "
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+class UnicodeString(ctypes.Structure):
+    _fields_ = [
+        ("length", ctypes.c_uint16),
+        ("maximum_length", ctypes.c_uint16),
+        ("buffer", ctypes.c_void_p),
+    ]
+
+
+class SystemProcessInformation(ctypes.Structure):
+    _fields_ = [
+        ("next_entry_offset", ctypes.c_uint32),
+        ("number_of_threads", ctypes.c_uint32),
+        ("working_set_private_size", LARGE_INTEGER),
+        ("hard_fault_count", ctypes.c_uint32),
+        ("number_of_threads_high_watermark", ctypes.c_uint32),
+        ("cycle_time", ctypes.c_uint64),
+        ("create_time", LARGE_INTEGER),
+        ("user_time", LARGE_INTEGER),
+        ("kernel_time", LARGE_INTEGER),
+        ("image_name", UnicodeString),
+        ("base_priority", ctypes.c_int32),
+        ("unique_process_id", ctypes.c_void_p),
+        ("inherited_from_unique_process_id", ctypes.c_void_p),
+    ]
 
 
 @dataclass
@@ -90,48 +119,98 @@ def resolve_claude(table, start, env):
     return None, f"no claude ancestor of the hook process (walk from pid {start})"
 
 
-def parse_windows_table(text):
-    data = json.loads(text)
-    rows = data if isinstance(data, list) else [data]
-    table = {}
-    for row in rows:
-        if not isinstance(row, dict):
-            raise ValueError("process row is not an object")
-        pid = row["ProcessId"]
-        created = row["Created"]
-        created_us = (created - FILETIME_EPOCH_100NS) // FILETIME_TICKS_PER_US if created else None
-        command_line = row.get("CommandLine")
-        table[pid] = Process(
-            pid=pid,
-            parent=row["ParentProcessId"],
-            name=row["Name"],
-            created_us=created_us,
-            command_line=command_line if isinstance(command_line, str) else "",
-        )
-    return table
+def created_us_from_filetime(created_100ns):
+    return (created_100ns - FILETIME_EPOCH_100NS) // FILETIME_TICKS_PER_US if created_100ns else None
 
 
-def windows_table_command(with_command_line):
-    columns = WINDOWS_TABLE_COLUMNS + (WINDOWS_COMMAND_LINE_COLUMN if with_command_line else "")
-    return WINDOWS_TABLE_PREFIX + columns + WINDOWS_TABLE_TAIL
-
-
-def windows_process_table(run=subprocess.run, with_command_line=False):
+def read_windows_command_line(pid, api):
+    # A process this user cannot open (protected, another user's) has no readable command line: "" as WMI gave null.
+    open_process, close_handle, query_process = api
+    handle = open_process(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return ""
     try:
-        done = run(
-            ["powershell", "-NoProfile", "-Command", windows_table_command(with_command_line)],
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            timeout=POWERSHELL_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as error:
-        return None, f"process table: {error}"
-    if done.returncode != 0:
-        return None, f"process table: powershell exit {done.returncode}"
+        buffer_size = PROCESS_COMMAND_LINE_BUFFER_SIZE
+        while True:
+            buffer = ctypes.create_string_buffer(buffer_size)
+            returned_length = ctypes.c_uint32()
+            status = query_process(
+                handle,
+                PROCESS_COMMAND_LINE_INFORMATION_CLASS,
+                ctypes.cast(buffer, ctypes.c_void_p),
+                buffer_size,
+                ctypes.byref(returned_length),
+            )
+            if status in (STATUS_INFO_LENGTH_MISMATCH, STATUS_BUFFER_TOO_SMALL):
+                buffer_size = max(returned_length.value, buffer_size * 2)
+                continue
+            if status != STATUS_SUCCESS:
+                return ""
+            command_line = ctypes.cast(buffer, ctypes.POINTER(UnicodeString)).contents
+            if not command_line.buffer or not command_line.length:
+                return ""
+            return ctypes.string_at(command_line.buffer, command_line.length).decode("utf-16-le", errors="replace")
+    finally:
+        close_handle(handle)
+
+
+def windows_process_table(with_command_line=False):
     try:
-        return parse_windows_table(done.stdout.decode("utf-8", errors="replace")), None
-    except (ValueError, KeyError, TypeError) as error:
+        ntdll = ctypes.WinDLL("ntdll")
+        query_system = ntdll.NtQuerySystemInformation
+        query_system.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
+        query_system.restype = ctypes.c_uint32
+        command_line_api = None
+        if with_command_line:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            open_process = kernel32.OpenProcess
+            open_process.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+            open_process.restype = ctypes.c_void_p
+            close_handle = kernel32.CloseHandle
+            close_handle.argtypes = [ctypes.c_void_p]
+            close_handle.restype = ctypes.c_int
+            query_process = ntdll.NtQueryInformationProcess
+            query_process.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
+            query_process.restype = ctypes.c_uint32
+            command_line_api = (open_process, close_handle, query_process)
+
+        buffer_size = PROCESS_TABLE_BUFFER_SIZE
+        while True:
+            buffer = ctypes.create_string_buffer(buffer_size)
+            returned_length = ctypes.c_uint32()
+            status = query_system(
+                SYSTEM_PROCESS_INFORMATION_CLASS,
+                ctypes.cast(buffer, ctypes.c_void_p),
+                buffer_size,
+                ctypes.byref(returned_length),
+            )
+            if status == STATUS_INFO_LENGTH_MISMATCH:
+                buffer_size = max(returned_length.value, buffer_size * 2)
+                continue
+            if status != STATUS_SUCCESS:
+                return None, f"process table: NTSTATUS 0x{status:08X}"
+
+            table = {}
+            offset = 0
+            buffer_address = ctypes.addressof(buffer)
+            while True:
+                entry = ctypes.cast(buffer_address + offset, ctypes.POINTER(SystemProcessInformation)).contents
+                pid = int(entry.unique_process_id or 0)
+                image = entry.image_name
+                name = ctypes.string_at(image.buffer, image.length).decode("utf-16-le", errors="replace") if image.buffer and image.length else ""
+                command_line = read_windows_command_line(pid, command_line_api) if command_line_api is not None else ""
+                table[pid] = Process(
+                    pid=pid,
+                    parent=int(entry.inherited_from_unique_process_id or 0),
+                    name=name,
+                    created_us=created_us_from_filetime(entry.create_time),
+                    command_line=command_line,
+                )
+                if not entry.next_entry_offset:
+                    break
+                offset += entry.next_entry_offset
+            return table, None
+    except Exception as error:
         return None, f"process table: {error}"
 
 
