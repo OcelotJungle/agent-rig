@@ -259,7 +259,7 @@ describe("lock when the owner cannot be inspected", () => {
 			FIRST_START,
 			async () => {
 				questions += 1;
-				return questions <= UNKNOWN_ANSWERS_BEFORE_DEAD ? err("powershell failed") : ok(null);
+				return questions <= UNKNOWN_ANSWERS_BEFORE_DEAD ? err("session_record failed") : ok(null);
 			},
 			async () => { sleeps += 1; expect(fs.files.get(LOCK_PATH)).toContain(`"pid":${DEAD_PID}`); },
 		), ignoreNotice);
