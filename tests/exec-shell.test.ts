@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildShellLaunch } from "../src/exec-shell.js";
-import { EXEC_UNAVAILABLE } from "../src/output.js";
-import { ok } from "../src/result.js";
+import { EXEC_LAUNCH, EXEC_UNAVAILABLE } from "../src/output.js";
+import { err, ok } from "../src/result.js";
 import { createMemoryRuntime } from "./fakes/memory-runtime.js";
 
 // Bounds a real shell process, including profile startup.
@@ -49,7 +49,7 @@ describe("shell launches", () => {
         h.environment.set("claude_secret", "secret");
         h.environment.set("TELEGRAM_HUB_TOKEN", "secret");
         h.environment.set("ANTHROPIC_API_KEY", "secret");
-        // A failed registry lookup exercises the clean fallback on Windows.
+        // An absent registry key exercises the clean fallback on Windows.
         h.runtime.process.run = async () => ok({ stdout: "", stderr: "", exitCode: 1 });
         const result = await buildShellLaunch(h.runtime, shell, SPECIAL, "/runs/one");
         expect(result.ok).toBe(true);
@@ -81,6 +81,28 @@ describe("shell launches", () => {
       });
     }
   }
+
+  test("registry process failures refuse shell launch instead of using the parent environment", async () => {
+    for (const failure of ["Could not start reg", "reg timed out"]) {
+      const h = createMemoryRuntime("windows");
+      h.environment.set("PATH", "/bin");
+      h.environment.set("SystemRoot", "C:/Windows");
+      h.environment.set("PARENT_ONLY", "present");
+      h.fs.seed(WINDOWS_BASH, "");
+      h.runtime.process.run = async (_command, _args, options) => {
+        expect(options).toBeUndefined();
+        return err(failure);
+      };
+
+      const result = await buildShellLaunch(h.runtime, "bash", "true", "/runs/one");
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.code).toBe(EXEC_LAUNCH);
+        expect(result.error.message).toContain(failure);
+      }
+    }
+  });
 
   test("a shell is launched from the first PATH directory that holds it", async () => {
     const h = createMemoryRuntime("linux");

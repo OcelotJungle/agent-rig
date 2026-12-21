@@ -1,7 +1,7 @@
 import type { RigState } from "../src/state.js";
 import type { RuntimePorts } from "../src/ports.js";
 import type { Result } from "../src/result.js";
-import type { ProcessOptions, ProcessOutput } from "../src/ports.js";
+import type { ProcessOutput } from "../src/ports.js";
 
 import { describe, expect, test } from "bun:test";
 
@@ -25,7 +25,6 @@ const FAILURE_EXIT_CODE = 1;
 const SCRIPT_FAILURE_CODE = 2;
 const TOOLS_DIRECTORY = `${REPO}/features/volunteers/tools`;
 const ROLLOUT_DIRECTORY = `${HOME}/.codex/sessions/2026/10/29`;
-const VOLUNTEER_TIMEOUT_MS = 5000;
 const OWN_ID = "11111111-aaaa";
 const SAME_ACCOUNT_ID = "22222222-bbbb";
 const OTHER_ACCOUNT_ID = "33333333-cccc";
@@ -40,7 +39,7 @@ const PROJECT_DIRECTORY = "/work/project";
 const DENIED_DIRECTORY = "/work/denied";
 const ACCOUNT_SCRIPT = "cswap-account.py";
 const DENYLIST_SCRIPT = "project-denylist.py";
-type Tool = { accounts: Record<string, number | null>; allowed: Record<string, boolean>; deniedProjects: string[]; volunteers: (options?: ProcessOptions) => Result<ProcessOutput>; failure?: Result<ProcessOutput>; denylistFailure?: Result<ProcessOutput>; rawAccounts?: Record<string, unknown>; rawCategories?: Record<string, unknown> };
+type Tool = { accounts: Record<string, number | null>; allowed: Record<string, boolean>; deniedProjects: string[]; volunteers: () => Result<ProcessOutput>; failure?: Result<ProcessOutput>; denylistFailure?: Result<ProcessOutput>; rawAccounts?: Record<string, unknown>; rawCategories?: Record<string, unknown> };
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -98,7 +97,7 @@ const withTool = (harness: Harness, tool: Tool, language: RuntimePorts["language
 			if (script.endsWith(DENYLIST_SCRIPT) && subcommand === "check") {
 				return stdout({ allowed: tool.allowed[third] === true, reason: "" });
 			}
-			if (script.endsWith("volunteer-models.py")) return tool.volunteers(options);
+			if (script.endsWith("volunteer-models.py")) return tool.volunteers();
 			return ok({ stdout: "", stderr: "unexpected", exitCode: PROCESS_FAILURE_EXIT_CODE });
 		},
 	},
@@ -475,20 +474,18 @@ describe("rig info", () => {
 });
 
 describe("rig info source limits", () => {
-	test("a hung volunteer script is bounded by a timeout and becomes an error block; the command still exits 0", async () => {
+	test("a process-runner timeout becomes a volunteer error block; the command still exits 0", async () => {
 		const harness = baseHarness({ volunteers: true });
 		seedSession(harness, OWN_ID, OWN_DIRECTORY);
 		seedVolunteerScript(harness);
-		// The fake process answers like the real runner does once the per-call timeout expires.
-		const volunteers = (options?: ProcessOptions): Result<ProcessOutput> =>
-			options?.timeoutMs === VOLUNTEER_TIMEOUT_MS ? err("python3 did not finish within 5 seconds and was killed.") : noVolunteers();
+		const volunteers = (): Result<ProcessOutput> => err("python helper timed out");
 
 		const body = await infoOf(withTool(harness, tool({ volunteers })));
 
-		expect(body).toMatchObject({ volunteers: { error: { code: "script-failed", message: "python3 did not finish within 5 seconds and was killed." } } });
+		expect(body).toMatchObject({ volunteers: { error: { code: "script-failed", message: "python helper timed out" } } });
 	});
 
-	test("every python helper call carries a timeout", async () => {
+	test("python helper calls use the process runner timeout without a per-call deadline", async () => {
 		const harness = baseHarness({ codex: true, volunteers: true });
 		seedSession(harness, OWN_ID, OWN_DIRECTORY);
 		seedVolunteerScript(harness);
@@ -496,7 +493,7 @@ describe("rig info source limits", () => {
 		await run(withTool(harness, tool()), ["info", "--session", OWN_ID]);
 
 		expect(harness.processCalls.length).toBeGreaterThan(0);
-		for (const call of harness.processCalls) expect(call.options?.timeoutMs).toBeGreaterThan(0);
+		for (const call of harness.processCalls) expect(call.options).toBeUndefined();
 	});
 
 	test("CODEX_HOME decides where the rollouts are read", async () => {

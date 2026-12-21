@@ -1,10 +1,13 @@
 import type { RuntimePorts } from "./ports.js";
 import type { ApiResult } from "./output.js";
+import type { Result } from "./result.js";
 
 import { cleanEnvironment } from "./clean-environment.js";
 import { findOnPath } from "./executable-path.js";
 import { messagesFor } from "./messages.js";
-import { apiFail, apiOk, ERROR_CODE_USAGE, EXEC_UNAVAILABLE } from "./output.js";
+import { PROCESS_SUCCESS_EXIT_CODE } from "./ports.js";
+import { apiFail, apiOk, ERROR_CODE_USAGE, EXEC_LAUNCH, EXEC_UNAVAILABLE } from "./output.js";
+import { err, ok } from "./result.js";
 
 // Git for Windows installs bash here; on Windows the exec shell runs this bash by its full path.
 const WINDOWS_BASH = "C:\\Program Files\\Git\\bin\\bash.exe";
@@ -14,8 +17,6 @@ const WINDOWS_PATH_SEPARATOR = ";";
 // Both live under the Windows system directory (SystemRoot); pwsh is searched on PATH first, these are the fallbacks.
 const WINDOWS_CMD_FILE = ["System32", "cmd.exe"];
 const WINDOWS_POWERSHELL_FILE = ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"];
-// Limit on one `reg query` call, in milliseconds: a hung registry read must not hang an exec start.
-const REG_TIMEOUT_MS = 10_000;
 const MACHINE_KEY = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
 const USER_KEY = "HKCU\\Environment";
 const VOLATILE_KEY = "HKCU\\Volatile Environment";
@@ -74,19 +75,25 @@ const mergeEnvironment = (base: Record<string, string>, machine: Record<string, 
   return cleanEnvironment(env);
 };
 
-const freshEnvironment = async (runtime: RuntimePorts): Promise<Record<string, string>> => {
+const freshEnvironment = async (runtime: RuntimePorts): Promise<Result<Record<string, string>>> => {
   const parent = runtime.environment.entries();
-  if (runtime.platform !== "windows") return cleanEnvironment(parent);
-  const query = async (key: string): Promise<Record<string, RegValue> | undefined> => {
-    const result = await runtime.process.run("reg", ["query", key], { timeoutMs: REG_TIMEOUT_MS });
-    if (!result.ok || result.value.exitCode !== 0) return undefined;
-    return parseRegistry(result.value.stdout);
+  if (runtime.platform !== "windows") return ok(cleanEnvironment(parent));
+  const query = async (key: string): Promise<Result<Record<string, RegValue> | undefined>> => {
+    const result = await runtime.process.run("reg", ["query", key]);
+    if (!result.ok) return err(result.error);
+    if (result.value.exitCode !== PROCESS_SUCCESS_EXIT_CODE) return ok(undefined);
+    return ok(parseRegistry(result.value.stdout));
   };
-  const machine = await query(MACHINE_KEY);
-  const user = await query(USER_KEY);
-  if (machine === undefined || user === undefined) return cleanEnvironment(parent);
-  const volatile = await query(VOLATILE_KEY) ?? {};
-  return mergeEnvironment(parent, machine, user, volatile);
+  const machineResult = await query(MACHINE_KEY);
+  if (!machineResult.ok) return err(machineResult.error);
+  const userResult = await query(USER_KEY);
+  if (!userResult.ok) return err(userResult.error);
+  const machine = machineResult.value;
+  const user = userResult.value;
+  if (machine === undefined || user === undefined) return ok(cleanEnvironment(parent));
+  const volatileResult = await query(VOLATILE_KEY);
+  if (!volatileResult.ok) return err(volatileResult.error);
+  return ok(mergeEnvironment(parent, machine, user, volatileResult.value ?? {}));
 };
 
 function psWrapper(userFile: string, runFile: string): string {
@@ -175,7 +182,9 @@ const shellExecutable = async (runtime: RuntimePorts, env: Record<string, string
 
 export async function buildShellLaunch(runtime: RuntimePorts, shell: "pwsh" | "cmd" | "bash", text: string, runDir: string): Promise<ApiResult<Launch>> {
   if (shell === "cmd" && /[\r\n]/.test(text)) return apiFail(ERROR_CODE_USAGE, messagesFor(runtime.language).execShell.singleLine());
-  const env = await freshEnvironment(runtime);
+  const environment = await freshEnvironment(runtime);
+  if (!environment.ok) return apiFail(EXEC_LAUNCH, messagesFor(runtime.language).exec.launch(environment.error));
+  const env = environment.value;
   const executable = await shellExecutable(runtime, env, shell);
   if (executable === null) return apiFail(EXEC_UNAVAILABLE, messagesFor(runtime.language).execShell.notFound(shell));
   if (shell === "pwsh") {

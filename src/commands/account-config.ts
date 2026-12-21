@@ -1,5 +1,6 @@
 import type { Messages } from "../messages.js";
 import type { RuntimePorts } from "../ports.js";
+import type { Result } from "../result.js";
 import type { RigState } from "../state.js";
 
 import { configDirOf } from "./info.js";
@@ -7,7 +8,7 @@ import { atomicWrite, joinPath, toSlashPath } from "../file-system.js";
 import { messagesFor } from "../messages.js";
 import { ACCOUNT_CONFIG_BUSY, ACCOUNT_PROFILE_INCOMPLETE, ACCOUNT_PROFILE_MISSING, ACCOUNT_PROFILE_UNREADABLE, WORKSPACE_UNTRUSTED } from "../output.js";
 import { PROCESS_SUCCESS_EXIT_CODE } from "../ports.js";
-import { errorText } from "../result.js";
+import { err, errorText, ok } from "../result.js";
 
 // Per-folder consent of Claude Code lives in `projects[<folder>]` of a profile's `.claude.json`. A launch under a cswap
 // account that has its own profile starts without it, and the window stops on the trust question. This module is the
@@ -23,7 +24,6 @@ const LOCK_STALE_MS = 10_000;
 // A held lock is waited for this many tries with this pause (ms) between them, 5 s in all; then the launch is refused.
 const LOCK_TRIES = 50;
 const LOCK_RETRY_MS = 100;
-const GIT_TIMEOUT_MS = 5_000;
 // Claude Code writes `.claude.json` with this indent.
 const JSON_INDENT = 2;
 
@@ -52,10 +52,13 @@ const parseJson = (text: string): unknown => {
 const withoutTrailingSlash = (path: string): string => (path.length > 1 ? path.replace(/\/+$/, "") : path);
 
 // The folder as Claude Code keys it: the git root of the directory (the directory itself outside git), forward slashes, case kept.
-const folderKey = async (runtime: RuntimePorts, cwd: string): Promise<string> => {
-	const root = await runtime.process.run("git", ["rev-parse", "--show-toplevel"], { cwd, timeoutMs: GIT_TIMEOUT_MS });
-	const top = root.ok && root.value.exitCode === PROCESS_SUCCESS_EXIT_CODE ? root.value.stdout.trim() : "";
-	return withoutTrailingSlash(toSlashPath(top === "" ? cwd : top));
+const folderKey = async (runtime: RuntimePorts, cwd: string): Promise<Result<string>> => {
+	const root = await runtime.process.run("git", ["rev-parse", "--show-toplevel"], { cwd });
+	if (!root.ok) return err(root.error);
+	if (root.value.exitCode !== PROCESS_SUCCESS_EXIT_CODE) return ok(withoutTrailingSlash(toSlashPath(cwd)));
+	const top = root.value.stdout.trim();
+	if (top === "") return err(messagesFor(runtime.language).failure.gitRevParseFailed());
+	return ok(withoutTrailingSlash(toSlashPath(top)));
 };
 
 // The folder and each of its ancestors, nearest first.
@@ -145,7 +148,9 @@ export const prepareFolderConsent = async (runtime: RuntimePorts, state: RigStat
 	const messages = messagesFor(runtime.language);
 	const target = await configDirOf(runtime, state, account);
 	if (!target.ok) return refuse("account-lookup", target.error);
-	const key = await folderKey(runtime, cwd);
+	const folder = await folderKey(runtime, cwd);
+	if (!folder.ok) return refuse("account-lookup", folder.error);
+	const key = folder.value;
 	const defaultFile = target.value.isDefault ? target.value.file : joinPath(runtime.home, DEFAULT_CONFIG_NAME);
 	let defaultConfig: unknown;
 	try { defaultConfig = parseJson(await runtime.fs.readText(defaultFile)); } catch { defaultConfig = undefined; }

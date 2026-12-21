@@ -18,8 +18,8 @@ import { readRigState } from "./shared.js";
 
 const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const MS_PER_SECOND = 1000;
-// A python helper that hangs must not hang `rig info`, so each helper call (account and volunteer limits) gets five seconds.
-const HELPER_TIMEOUT_MS = 5 * MS_PER_SECOND;
+// Python helpers get no deadline of their own: a helper slow to start on a busy machine is not a failure, and the process
+// runner's general limit (PROCESS_TIMEOUT_MS) still ends a hung one.
 const CODEX_HOME_VARIABLE = "CODEX_HOME";
 const ACCOUNT_SCRIPT = "base/tools/cswap-account.py";
 const DENYLIST_SCRIPT = "base/tools/project-denylist.py";
@@ -116,7 +116,7 @@ const readOptionalText = async (runtime: RuntimePorts, path: string): Promise<st
 type ToolFailures = { failed: (detail: string) => string; exit: (code: number, stderr: string) => string; badJson: () => string };
 
 const runTool = async (runtime: RuntimePorts, state: RigState, script: string, failures: ToolFailures, args: readonly string[]): Promise<Result<Record<string, unknown>>> => {
-	const result = await runtime.process.run(runtime.pythonCommand, ["-I", joinPath(state.paths.repo, script), ...args], { timeoutMs: HELPER_TIMEOUT_MS });
+	const result = await runtime.process.run(runtime.pythonCommand, ["-I", joinPath(state.paths.repo, script), ...args]);
 	if (!result.ok) return err(failures.failed(result.error));
 	if (result.value.exitCode !== PROCESS_SUCCESS_EXIT_CODE) return err(failures.exit(result.value.exitCode, result.value.stderr.trim().slice(0, STDERR_HEAD_LIMIT)));
 	const parsed = parseJson(result.value.stdout.trim());
@@ -297,7 +297,7 @@ const volunteerBlock = async (runtime: RuntimePorts, state: RigState, messages: 
 		present = false;
 	}
 	if (!present) return blockError(BLOCK_SCRIPT_MISSING, messages.info.scriptMissing());
-	const result = await runtime.process.run(runtime.pythonCommand, ["-I", joinPath(toolsDirectory, VOLUNTEER_SCRIPT), "limits", "--json"], { timeoutMs: HELPER_TIMEOUT_MS });
+	const result = await runtime.process.run(runtime.pythonCommand, ["-I", joinPath(toolsDirectory, VOLUNTEER_SCRIPT), "limits", "--json"]);
 	if (!result.ok) return blockError(BLOCK_SCRIPT_FAILED, result.error);
 	if (result.value.exitCode !== PROCESS_SUCCESS_EXIT_CODE) {
 		return blockError(BLOCK_SCRIPT_FAILED, messages.info.scriptExit(result.value.exitCode, result.value.stderr.trim()));

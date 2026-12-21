@@ -7,7 +7,7 @@ import { prepareFolderConsent } from "../src/commands/account-config.js";
 import { resolveLaunch, runSession } from "../src/commands/session-run.js";
 import { readRigState } from "../src/commands/shared.js";
 import { apiFail } from "../src/output.js";
-import { ok } from "../src/result.js";
+import { err, ok } from "../src/result.js";
 import { createMemoryRuntime } from "./fakes/memory-runtime.js";
 import { ACCOUNT_ONE, answerHelperQueries, DEFAULT_LOGIN, ownerLine, profileDirectory, profileFile, seedDefaultLogin, seedProfile, trustFolderInDefault, WORKSPACE_KEY } from "./fakes/session-owner-fixture.js";
 
@@ -100,6 +100,31 @@ describe("folder consent carried into an account's profile", () => {
 		seedProfile(h, ACCOUNT);
 		expect((await consent(h, "/team/app/pkg")).ok).toBe(true);
 		expect(profileConfig(h).projects).toEqual({ "/team/app": { hasTrustDialogAccepted: true } });
+	});
+
+	test("a git startup failure is an account lookup error, not a cwd-keyed workspace refusal", async () => {
+		const h = setup();
+		trustFolderInDefault(h, "/team/app", { hasTrustDialogAccepted: true });
+		seedProfile(h, ACCOUNT);
+		const other = h.runtime.process.run.bind(h.runtime.process);
+		h.runtime.process.run = async (command, args, options) => command === "git" ? err("git timed out") : other(command, args, options);
+		const counter = spawnCounter();
+
+		const result = await runSession(h.runtime, session, null, String(ACCOUNT), counter.spawn);
+
+		expect(refusal(result)).toBe("launch-account-lookup");
+		expect(!result.ok && result.error.message).toContain("git timed out");
+		expect(counter.count()).toBe(0);
+	});
+
+	test("git saying the folder is not a repository keeps the cwd as the folder key", async () => {
+		const h = setup();
+		answerGit(h, null);
+		trustFolderInDefault(h, "/work", { hasTrustDialogAccepted: true });
+		seedProfile(h, ACCOUNT);
+
+		expect((await consent(h, "/work")).ok).toBe(true);
+		expect(profileConfig(h).projects).toEqual({ "/work": { hasTrustDialogAccepted: true } });
 	});
 
 	test("a Windows folder with backslashes is keyed with forward slashes, and the default's case does not matter there", async () => {
