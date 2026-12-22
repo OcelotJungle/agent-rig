@@ -15,23 +15,23 @@
   "dependencies": [],
   "rules": [
     {
-      "path": "rules/claude-delegation-03-codex-01-heading.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-01-heading.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-02-orchestrator-codex-volunteers-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-02-orchestrator-codex-volunteers-on.md",
+      "target": "main",
       "whenEnabled": [
         "codex",
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-02-orchestrator-codex-volunteers-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-02-orchestrator-codex-volunteers-off.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ],
@@ -40,65 +40,65 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-03-background.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-03-background.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-04-prompt-and-commands.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-04-prompt-and-commands.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-05-models.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-05-models.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-06-parallel-work.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-06-parallel-work.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-07-commits.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-07-commits.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-08-windows-bun-tests.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-08-windows-bun-tests.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-09-brief.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-09-brief.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-10-failure.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-10-failure.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-03-codex-11-review.md",
-      "target": "claude",
+      "path": "rules/main-delegation-03-codex-11-review.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]

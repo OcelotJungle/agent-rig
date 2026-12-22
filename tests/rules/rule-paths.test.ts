@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { applyRig } from "../../src/apply.js";
 import { createFileSystem } from "../../src/commands/real-runtime.js";
 import { loadFeatures } from "../../src/feature-graph.js";
+import { OUTPUT_STYLE_NAME } from "../../src/rules/assemble-rules.js";
 import { baseManifest, createMemoryRuntime, featureManifest, seedFeature } from "../fakes/memory-runtime.js";
 import { messagesFor } from "../../src/messages";
 
@@ -21,8 +22,8 @@ const PATH_CAPTURE = 1;
 const AGENT_SOURCE_PREFIX = "agents/";
 const SKILL_SOURCE_PREFIX = "skills/";
 // Locations in the real ~/.claude that Claude Code itself owns or that rig always writes: the config directory,
-// its instructions file, its settings, and the directory of skills.
-const CLAUDE_CODE_LOCATIONS: readonly string[] = ["", "/CLAUDE.md", "/settings.json", "/skills"];
+// its instructions file, its settings, the output style of rig, and the directory of skills.
+const CLAUDE_CODE_LOCATIONS: readonly string[] = ["", "/CLAUDE.md", "/settings.json", `/output-styles/${OUTPUT_STYLE_NAME}.md`, "/skills"];
 const WINDOWS_HOME = "C:\\Users\\me\\home";
 // State stores the clone and hub paths with forward slashes; the home and Python paths come from the platform.
 const WINDOWS_REPO = "C:/work/rig";

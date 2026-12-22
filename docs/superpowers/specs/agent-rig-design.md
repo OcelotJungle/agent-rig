@@ -254,9 +254,13 @@ Base rules:
 | Target | Sections |
 |---|---|
 | `shared` | "Addressing the user", "Temporary files", "Tests and runs", "Specs are living documents" |
-| `claude` | "Compact instructions", "Global rules vs project memory", "Ask-driven development", "Every message gets an answer", "Writing to the user", "Fixing a sent answer", "BLOCKERS GO FIRST", "Review and engineering method", "Subagent models", "Delegation: keep the main context small", "Commits", "No heredocs", "Background tasks and monitors" |
+| `claude` | "Compact instructions", "BLOCKERS GO FIRST", "Review and engineering method", "Commits", "No heredocs", "Background tasks and monitors" |
+| `main` | "Global rules vs project memory", "Ask-driven development", "Every message gets an answer", "Writing to the user", "Fixing a sent answer", "Consultants and reviewers", "Subagent models", "Delegation: keep the main context small" |
 | `claude`, Windows only | "Windows commands go through Bash" |
 | Stay personal | the person's own sections and lines: they are not part of the base and stay in their main files |
+
+Feature rules: `codex`, `volunteers`, `telegram` and `analysis-gate` are `main`, `subagent-tasks-guard` is `claude`,
+`js-ts-rules` is `shared`. A chunk's file name starts with its target (`shared-`, `claude-`, `main-`); a test checks it.
 
 The line saying that routine work is done by `volunteer` and similar lines in the delegation section depend on features: if
 `codex` and `volunteers` are absent, the work goes to Claude subagents. The text is built so that it does not refer to

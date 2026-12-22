@@ -11,7 +11,7 @@ for feature in $feature_order; do
 	rig feature "$feature" enable
 done
 
-enabled_rules="$(cat "$HOME/.codex/AGENTS.md" "$HOME/.agent-rig/generated/CLAUDE.md" | sha256sum | cut -c1-64)"
+enabled_rules="$(cat "$HOME/.codex/AGENTS.md" "$HOME/.agent-rig/generated/CLAUDE.md" "$HOME/.claude/output-styles/agent-rig.md" | sha256sum | cut -c1-64)"
 enabled_settings="$(rig_test_hash_file "$HOME/.claude/settings.json")"
 enabled_plugins="$(rig_test_hash_file "$HOME/.agent-rig/fakes/claude-plugins")"
 
@@ -22,7 +22,7 @@ for feature in $reverse_order; do
 	rig_test_assert_apply_idempotent
 done
 
-disabled_rules="$(cat "$HOME/.codex/AGENTS.md" "$HOME/.agent-rig/generated/CLAUDE.md" | sha256sum | cut -c1-64)"
+disabled_rules="$(cat "$HOME/.codex/AGENTS.md" "$HOME/.agent-rig/generated/CLAUDE.md" "$HOME/.claude/output-styles/agent-rig.md" | sha256sum | cut -c1-64)"
 disabled_settings="$(rig_test_hash_file "$HOME/.claude/settings.json")"
 disabled_plugins="$(rig_test_hash_file "$HOME/.agent-rig/fakes/claude-plugins")"
 [ "$enabled_rules" != "$disabled_rules" ] || rig_test_fail "disabling all Linux features did not change rules"

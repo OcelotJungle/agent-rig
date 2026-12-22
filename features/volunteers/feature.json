@@ -13,24 +13,24 @@
   "dependencies": [],
   "rules": [
     {
-      "path": "rules/claude-delegation-04-volunteers-01-heading.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-01-heading.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-04-volunteers-02-executor.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-02-executor.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-04-volunteers-03-task-ownership-codex-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-03-task-ownership-codex-on.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers",
@@ -38,8 +38,8 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-04-volunteers-03-task-ownership-codex-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-03-task-ownership-codex-off.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers"
@@ -49,16 +49,16 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-04-volunteers-04-background.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-04-background.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-04-volunteers-05-denylist-codex-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-05-denylist-codex-on.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers",
@@ -66,8 +66,8 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-04-volunteers-05-denylist-codex-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-05-denylist-codex-off.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers"
@@ -77,8 +77,8 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-04-volunteers-06-failure-codex-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-06-failure-codex-on.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers",
@@ -86,8 +86,8 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-04-volunteers-06-failure-codex-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-06-failure-codex-off.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers"
@@ -97,8 +97,8 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-04-volunteers-07-commits.md",
-      "target": "claude",
+      "path": "rules/main-delegation-04-volunteers-07-commits.md",
+      "target": "main",
       "platform": "windows",
       "whenEnabled": [
         "volunteers"

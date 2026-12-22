@@ -1,4 +1,5 @@
 import type { FeatureManifest, JsonValue, Platform } from "../src/feature.js";
+import type { RuleTarget } from "../src/rules/assemble-rules.js";
 import type { RigState } from "../src/state.js";
 
 import { readdir, readFile } from "node:fs/promises";
@@ -9,6 +10,7 @@ import { applyRig } from "../src/apply.js";
 import { loadFeatures } from "../src/feature-graph.js";
 import { createMemoryRuntime, MemoryFileSystem, seedHubManifest } from "./fakes/memory-runtime.js";
 import { messagesFor } from "../src/messages";
+import { RULE_TARGETS } from "../src/rules/assemble-rules.js";
 
 const TEST_MESSAGES = messagesFor("en");
 
@@ -61,7 +63,7 @@ const MANAGED_OUTPUT_PREFIXES = [
 	`${HOME_PATH}/.agent-rig/`,
 ] as const;
 const CLONE_PATH_PATTERN = /\{\{CLONE\}\}\/((?:base|features\/[a-z0-9-]+)\/[A-Za-z0-9._/-]+)/g;
-const SECTION_PATTERN = /claude-delegation-(\d\d)-/;
+const SECTION_PATTERN = /-delegation-(\d\d)-/;
 const HEADING_LINE = /^#{1,6} /;
 const HEADING_MIN_LINES = 10;
 const HEADING_PREVIEW_LENGTH = 60;
@@ -315,6 +317,19 @@ describe("real feature manifests", () => {
 		expect(orphanFiles).toEqual([]);
 	});
 
+	test("names every rule chunk after its target", async () => {
+		const fileSystem = new MemoryFileSystem();
+		await seedRepository(fileSystem);
+		const loaded = await loadFeatures(fileSystem, REPOSITORY_PATH, TEST_MESSAGES);
+		expect(loaded.ok).toBe(true);
+		if (!loaded.ok) return;
+
+		const mismatched = loaded.value.flatMap((feature) => feature.rules)
+			.filter((rule) => !rule.path.startsWith(`rules/${rule.target}-`))
+			.map((rule) => `${rule.path} has target ${rule.target}`);
+		expect(mismatched).toEqual([]);
+	});
+
 	test("applies all features on Linux and Windows without unresolved placeholders", async () => {
 		for (const platform of ["linux", "windows"] as const) {
 			const harness = createMemoryRuntime(platform);
@@ -376,7 +391,7 @@ describe("real feature manifests", () => {
 		});
 		expect(applied.ok).toBe(true);
 
-		for (const path of [`${HOME_PATH}/.agent-rig/generated/CLAUDE.md`, `${HOME_PATH}/.codex/AGENTS.md`]) {
+		for (const path of [`${HOME_PATH}/.agent-rig/generated/CLAUDE.md`, `${HOME_PATH}/.codex/AGENTS.md`, `${HOME_PATH}/.claude/output-styles/agent-rig.md`]) {
 			const lines = (harness.fs.files.get(path) ?? "").split("\n");
 			expect(lines.length).toBeGreaterThan(HEADING_MIN_LINES);
 			const unseparated: string[] = [];
@@ -430,6 +445,12 @@ function parseIndexRows(text: string): IndexRow[] {
 		}));
 }
 
+function parseTarget(value: string | undefined): RuleTarget {
+	const target = RULE_TARGETS.find((known) => known === value);
+	if (target === undefined) throw new Error(`Unknown rule target ${value}`);
+	return target;
+}
+
 function indexedRule(row: IndexRow, featureName: string): { order: string; rule: FeatureManifest["rules"][number] } {
 	const rulePath = row[INDEX_PATH_COLUMN];
 	if (rulePath === undefined) throw new Error("Rule index row has no path");
@@ -437,7 +458,7 @@ function indexedRule(row: IndexRow, featureName: string): { order: string; rule:
 	if (!rulePath.startsWith(prefix)) throw new Error(`Rule path ${rulePath} is outside ${featureName}`);
 	const rule: FeatureManifest["rules"][number] = {
 		path: rulePath.slice(prefix.length),
-		target: row[INDEX_TARGET_COLUMN] === "shared" ? "shared" : "claude",
+		target: parseTarget(row[INDEX_TARGET_COLUMN]),
 	};
 	const platform = row[INDEX_PLATFORM_COLUMN];
 	if (platform !== undefined && platform !== "all") {

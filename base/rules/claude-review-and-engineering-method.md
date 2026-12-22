@@ -11,9 +11,6 @@
   for a spec is a finite list of checks named up front.
 - Fix every finding, minors too, test first; skip only a wrong one, with the reason. The report lists rejected and
   still-open findings with the reason; fixed ones as a count.
-- Design every mechanism and close disputes on paper before building; consult a subagent (Opus) on a design question
-  with more than one viable option.
-- A consultant or reviewer gets the problem, goals and requirements only, never my candidate fix or the user's remarks.
-  Then I pick the simplest fix and build until holes close.
+- Design every mechanism and close disputes on paper before building.
 - Fix a known visible defect that has a known general fix; do not stop at a proposal.
 - A part done only in a test harness, not in production code, stays an open item in every report.

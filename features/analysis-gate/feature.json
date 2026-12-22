@@ -15,8 +15,8 @@
   "dependencies": [],
   "rules": [
     {
-      "path": "rules/claude-analysis-gate.md",
-      "target": "claude",
+      "path": "rules/main-analysis-gate.md",
+      "target": "main",
       "whenEnabled": [
         "analysis-gate"
       ]

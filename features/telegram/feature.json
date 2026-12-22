@@ -15,8 +15,8 @@
   "dependencies": [],
   "rules": [
     {
-      "path": "rules/claude-telegram-mode.md",
-      "target": "claude",
+      "path": "rules/main-telegram-mode.md",
+      "target": "main",
       "whenEnabled": [
         "telegram"
       ]

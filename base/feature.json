@@ -23,92 +23,92 @@
       "target": "shared"
     },
     {
-      "path": "rules/claude-global-rules-vs-project-memory.md",
-      "target": "claude"
+      "path": "rules/main-global-rules-vs-project-memory.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-global-rules-vs-project-memory-telegram-on.md",
-      "target": "claude",
+      "path": "rules/main-global-rules-vs-project-memory-telegram-on.md",
+      "target": "main",
       "whenEnabled": [
         "telegram"
       ]
     },
     {
-      "path": "rules/claude-global-rules-vs-project-memory-telegram-off.md",
-      "target": "claude",
+      "path": "rules/main-global-rules-vs-project-memory-telegram-off.md",
+      "target": "main",
       "whenDisabled": [
         "telegram"
       ]
     },
     {
-      "path": "rules/claude-global-rules-vs-project-memory-after-telegram.md",
-      "target": "claude"
+      "path": "rules/main-global-rules-vs-project-memory-after-telegram.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-ask-driven-development.md",
-      "target": "claude"
+      "path": "rules/main-ask-driven-development.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-ask-driven-development-telegram-on.md",
-      "target": "claude",
+      "path": "rules/main-ask-driven-development-telegram-on.md",
+      "target": "main",
       "whenEnabled": [
         "telegram"
       ]
     },
     {
-      "path": "rules/claude-ask-driven-development-telegram-off.md",
-      "target": "claude",
+      "path": "rules/main-ask-driven-development-telegram-off.md",
+      "target": "main",
       "whenDisabled": [
         "telegram"
       ]
     },
     {
-      "path": "rules/claude-ask-driven-development-after-telegram.md",
-      "target": "claude"
+      "path": "rules/main-ask-driven-development-after-telegram.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-every-message-gets-an-answer.md",
-      "target": "claude"
+      "path": "rules/main-every-message-gets-an-answer.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-every-message-gets-an-answer-telegram-on.md",
-      "target": "claude",
+      "path": "rules/main-every-message-gets-an-answer-telegram-on.md",
+      "target": "main",
       "whenEnabled": [
         "telegram"
       ]
     },
     {
-      "path": "rules/claude-every-message-gets-an-answer-telegram-off.md",
-      "target": "claude",
+      "path": "rules/main-every-message-gets-an-answer-telegram-off.md",
+      "target": "main",
       "whenDisabled": [
         "telegram"
       ]
     },
     {
-      "path": "rules/claude-every-message-gets-an-answer-after-telegram.md",
-      "target": "claude"
+      "path": "rules/main-every-message-gets-an-answer-after-telegram.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-writing-to-the-user.md",
-      "target": "claude"
+      "path": "rules/main-writing-to-the-user.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-writing-to-the-user-telegram-on.md",
-      "target": "claude",
+      "path": "rules/main-writing-to-the-user-telegram-on.md",
+      "target": "main",
       "whenEnabled": [
         "telegram"
       ]
     },
     {
-      "path": "rules/claude-writing-to-the-user-telegram-off.md",
-      "target": "claude",
+      "path": "rules/main-writing-to-the-user-telegram-off.md",
+      "target": "main",
       "whenDisabled": [
         "telegram"
       ]
     },
     {
-      "path": "rules/claude-fixing-a-sent-answer.md",
-      "target": "claude"
+      "path": "rules/main-fixing-a-sent-answer.md",
+      "target": "main"
     },
     {
       "path": "rules/claude-blockers-go-first.md",
@@ -119,24 +119,28 @@
       "target": "claude"
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-01-heading.md",
-      "target": "claude"
+      "path": "rules/main-consultants.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-02-fable.md",
-      "target": "claude"
+      "path": "rules/main-delegation-01-subagent-models-01-heading.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-03-routing-codex-on-volunteers-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-01-subagent-models-02-fable.md",
+      "target": "main"
+    },
+    {
+      "path": "rules/main-delegation-01-subagent-models-03-routing-codex-on-volunteers-on.md",
+      "target": "main",
       "whenEnabled": [
         "codex",
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-03-routing-codex-on-volunteers-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-01-subagent-models-03-routing-codex-on-volunteers-off.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ],
@@ -145,8 +149,8 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-03-routing-codex-off-volunteers-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-01-subagent-models-03-routing-codex-off-volunteers-on.md",
+      "target": "main",
       "whenEnabled": [
         "volunteers"
       ],
@@ -155,76 +159,76 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-03-routing-codex-off-volunteers-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-01-subagent-models-03-routing-codex-off-volunteers-off.md",
+      "target": "main",
       "whenDisabled": [
         "codex",
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-04-most-tasks-codex-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-01-subagent-models-04-most-tasks-codex-on.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-04-most-tasks-codex-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-01-subagent-models-04-most-tasks-codex-off.md",
+      "target": "main",
       "whenDisabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-04-instructions.md",
-      "target": "claude"
+      "path": "rules/main-delegation-01-subagent-models-04-instructions.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-05-complex-tasks.md",
-      "target": "claude"
+      "path": "rules/main-delegation-01-subagent-models-05-complex-tasks.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-06-final-review-codex-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-01-subagent-models-06-final-review-codex-on.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-06-final-review-codex-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-01-subagent-models-06-final-review-codex-off.md",
+      "target": "main",
       "whenDisabled": [
         "codex"
       ]
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-07-leftovers.md",
-      "target": "claude"
+      "path": "rules/main-delegation-01-subagent-models-07-leftovers.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-01-subagent-models-08-agent-guidance.md",
-      "target": "claude"
+      "path": "rules/main-delegation-01-subagent-models-08-agent-guidance.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-01-heading.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-01-heading.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-03-orchestrator.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-03-orchestrator.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-04-locating-codex-on-volunteers-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-02-main-context-04-locating-codex-on-volunteers-on.md",
+      "target": "main",
       "whenEnabled": [
         "codex",
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-02-main-context-04-locating-codex-on-volunteers-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-02-main-context-04-locating-codex-on-volunteers-off.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ],
@@ -233,8 +237,8 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-02-main-context-04-locating-codex-off-volunteers-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-02-main-context-04-locating-codex-off-volunteers-on.md",
+      "target": "main",
       "whenEnabled": [
         "volunteers"
       ],
@@ -243,24 +247,24 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-02-main-context-04-locating-codex-off-volunteers-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-02-main-context-04-locating-codex-off-volunteers-off.md",
+      "target": "main",
       "whenDisabled": [
         "codex",
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-02-main-context-05-mechanical-chain-codex-on-volunteers-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-02-main-context-05-mechanical-chain-codex-on-volunteers-on.md",
+      "target": "main",
       "whenEnabled": [
         "codex",
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-02-main-context-05-mechanical-chain-codex-on-volunteers-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-02-main-context-05-mechanical-chain-codex-on-volunteers-off.md",
+      "target": "main",
       "whenEnabled": [
         "codex"
       ],
@@ -269,8 +273,8 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-02-main-context-05-mechanical-chain-codex-off-volunteers-on.md",
-      "target": "claude",
+      "path": "rules/main-delegation-02-main-context-05-mechanical-chain-codex-off-volunteers-on.md",
+      "target": "main",
       "whenEnabled": [
         "volunteers"
       ],
@@ -279,44 +283,44 @@
       ]
     },
     {
-      "path": "rules/claude-delegation-02-main-context-05-mechanical-chain-codex-off-volunteers-off.md",
-      "target": "claude",
+      "path": "rules/main-delegation-02-main-context-05-mechanical-chain-codex-off-volunteers-off.md",
+      "target": "main",
       "whenDisabled": [
         "codex",
         "volunteers"
       ]
     },
     {
-      "path": "rules/claude-delegation-02-main-context-06-main-session-decisions.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-06-main-session-decisions.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-07-subagent-reports.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-07-subagent-reports.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-08-model-and-effort.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-08-model-and-effort.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-09-session-instructions.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-09-session-instructions.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-10-cleanup-approval.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-10-cleanup-approval.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-11-read-files.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-11-read-files.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-12-estimates.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-12-estimates.md",
+      "target": "main"
     },
     {
-      "path": "rules/claude-delegation-02-main-context-13-limit-pause.md",
-      "target": "claude"
+      "path": "rules/main-delegation-02-main-context-13-limit-pause.md",
+      "target": "main"
     },
     {
       "path": "rules/claude-commits.md",
