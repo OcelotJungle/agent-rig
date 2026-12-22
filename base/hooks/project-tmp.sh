@@ -8,6 +8,11 @@ is_windows=0
 command -v cygpath >/dev/null 2>&1 && is_windows=1
 [ "$is_windows" = 1 ] && root="$(cygpath -u "$root")"
 
+# Fired again by a subagent's compaction: the main session's start already did all of this, so do nothing.
+python=python3
+[ "$is_windows" = 1 ] && python=python
+[ ! -t 0 ] && "$python" -I "$(dirname "$0")/hook_agent.py" && exit 0
+
 # Session started outside a project (home directory): do nothing.
 [ "$(cd "$root" 2>/dev/null && pwd -P)" = "$(cd "$HOME" && pwd -P)" ] && exit 0
 

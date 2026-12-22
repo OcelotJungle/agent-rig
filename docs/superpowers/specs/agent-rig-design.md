@@ -81,6 +81,30 @@ file, else the existing `<config dir>/projects/*/<session_id>.jsonl` (the newest
 `CLAUDE_CONFIG_DIR` or `~/.claude`), else the named path. The guard also looks for the subagent transcript under the
 resolved main transcript's folder. Hooks outside `base/hooks` put the clone's `base/hooks` on `sys.path`.
 
+## Hooks inside a subagent
+
+A hook also fires inside a subagent: `PreToolUse` and `PostToolUse` for its tool calls, `SessionStart` (source `compact`)
+at each of its compactions, but not at its start. There the input carries `agent_id` and `agent_type`, while
+`session_id` and `transcript_path` are still the main session's. A hook acts on the state of the agent it fires in;
+`base/hooks/hook_agent.py` is the one place `base/hooks` learns which agent that is (a shell hook runs it as a script).
+
+- `session_record.py` does nothing in a subagent: the record and the process files are the main session's.
+- `project-tmp.sh` does nothing in a subagent: the main session's start already set the temp and cleaned it.
+- `compact_history.py` renders the history of the agent that compacted (below).
+
+## Compact history
+
+After a compaction `compact_history.py` renders the transcript to Markdown (thinking blocks omitted, tool inputs and
+results clipped) and tells the model to Grep it for what the summary lost.
+
+| Compacted | Source transcript | History |
+|---|---|---|
+| main session | `<dir>/<session_id>.jsonl`, sidechain entries skipped | `<dir>/<session_id>/pre-compact-history.md` |
+| subagent | `<dir>/<session_id>/subagents/agent-<agent_id>.jsonl`, all entries sidechain and kept | `agent-<agent_id>.pre-compact-history.md` beside it |
+
+The history is written to a temp file beside it, then moved over (`base/hooks/atomic_file.py`, shared with the session
+record).
+
 ## Session record
 
 `base/hooks/session_record.py` keeps one JSON file per Claude Code session in `~/.agent-rig/sessions/<session_id>.json`.
@@ -164,7 +188,7 @@ Sections are headings in `CLAUDE.md` and `~/.codex/AGENTS.md`.
 
 | Part | On at install | Platforms | Files | Hook | Rules |
 |---|---|---|---|---|---|
-| base | always | all | `hooks/project-tmp.sh`, `hooks/project-tmp-settings.ps1` (Windows only), `hooks/compact_history.py`, `hooks/no_ampersand.py`, `hooks/system-temp-guard.py`, `tools/patchlib.py`, `tools/cswap-account.py`, `tools/project-denylist.py`, `agents/explore.md`, `agents/general-purpose.md` | SessionStart and PreToolUse | see below |
+| base | always | all | `hooks/project-tmp.sh`, `hooks/project-tmp-settings.ps1` (Windows only), `hooks/compact_history.py`, `hooks/session_record.py`, `hooks/transcript_file.py`, `hooks/hook_agent.py`, `hooks/atomic_file.py`, `hooks/no_ampersand.py`, `hooks/system-temp-guard.py`, `tools/patchlib.py`, `tools/cswap-account.py`, `tools/project-denylist.py`, `agents/explore.md`, `agents/general-purpose.md` | SessionStart and PreToolUse | see below |
 | `reflection` | yes | all | `hooks/reflect.py`, `hooks/reflect_prompt.md` | `Stop` | — |
 | `codex` | yes | all | `tools/codex-run.py`, `agents/codex.md`, plugin `codex@openai-codex` | `SessionStart`: `codex-run.py session-hint` | "Delegating to Codex" |
 | `telegram` | yes | all | plugin `telegram-hub` from the hub clone, the hub service, including `/bash` | plugin hooks | "Attention chime", the line about Telegram mode |

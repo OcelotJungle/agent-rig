@@ -435,6 +435,8 @@
   ],
   "files": [
     "hooks/compact_history.py",
+    "hooks/hook_agent.py",
+    "hooks/atomic_file.py",
     "hooks/no_ampersand.py",
     "hooks/system-temp-guard.py",
     "hooks/session_record.py",

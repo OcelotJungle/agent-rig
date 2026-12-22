@@ -1,4 +1,4 @@
-"""Find a session's transcript by its id.
+"""Find a session's transcript by its id, and a subagent's transcript within it.
 
 Claude Code names `transcript_path` after the session's current cwd, but a session started in one cwd and resumed in
 another (a subdirectory, a worktree) keeps writing to the transcript where it began, so the named file may not exist.
@@ -26,3 +26,27 @@ def resolve(named, session_id) -> Path:
     if not found:
         return named_path
     return max(found, key=lambda path: path.stat().st_mtime)
+
+
+def subagent_transcript(payload, agent_id) -> Path | None:
+    """The transcript of the subagent `agent_id` the hook fired in; None when the payload cannot place it.
+
+    SubagentStop names the subagent's transcript (`agent_transcript_path`); otherwise it sits at
+    <main dir>/<session_id>/subagents/agent-<id>.jsonl next to the main transcript, which every hook input carries.
+    Both paths are named after the session's cwd, which may differ from where the session's files are, so the
+    subagent transcript is looked up under the folder of the resolved main transcript.
+    """
+    own = payload.get("agent_transcript_path")
+    main = payload.get("transcript_path")
+    session = payload.get("session_id")
+    has_session = isinstance(session, str) and session
+    folder = resolve(main, session).parent if has_session and isinstance(main, str) and main else None
+    if isinstance(own, str) and own:
+        if folder is not None and not Path(own).is_file():
+            moved = folder / session / "subagents" / Path(own).name
+            if moved.is_file():
+                return moved
+        return Path(own)
+    if folder is not None:
+        return folder / session / "subagents" / f"agent-{agent_id}.jsonl"
+    return None

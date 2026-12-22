@@ -4,8 +4,9 @@ Compaction replaces the conversation with a summary, but the session transcript
 (.jsonl) keeps every message. This hook renders that transcript into a readable
 Markdown file next to it and tells the model where both files are, so details
 lost in the summary can be recovered with Grep instead of re-reading code.
+A subagent that compacts gets the history of its own transcript, never the main session's.
 
-Input: hook JSON on stdin (session_id, transcript_path).
+Input: hook JSON on stdin (session_id, transcript_path; agent_id in a subagent).
 Output: SessionStart JSON with additionalContext.
 """
 
@@ -16,10 +17,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import transcript_file  # noqa: E402  (next to this script, found by the path insert above)
+from atomic_file import write_text_atomic  # noqa: E402
+from hook_agent import subagent_id  # noqa: E402
 
 TOOL_INPUT_LIMIT = 1500
 TOOL_RESULT_LIMIT = 2000
-META_KEPT = ("channel", "peer")
+META_KEPT = ("channel", "peer", "coordinator")
+HISTORY_NAME = "pre-compact-history.md"
 
 
 def clip(text: str, limit: int) -> str:
@@ -42,26 +46,26 @@ def block_text(content) -> str:
     return "\n".join(parts)
 
 
-def iter_events(transcript: Path):
-    """Yield (kind, stamp, data) for the main conversation chain of a transcript.
+def iter_events(transcript: Path, keep_sidechain: bool = False):
+    """Yield (kind, stamp, data) for the conversation chain of a transcript.
 
     kind is one of: boundary, summary, user, assistant, tool_use, tool_result.
     data: text for boundary/summary/user/assistant; the block dict for tool events.
-    Sidechain (subagent) entries, meta entries (but channel and peer messages) and thinking
-    blocks are skipped.
+    Sidechain (subagent) entries, meta entries (but channel, peer and coordinator messages) and thinking
+    blocks are skipped. A subagent's own transcript is all sidechain entries: read it with keep_sidechain.
     """
     with transcript.open(encoding="utf-8") as f:
-        yield from iter_line_events(f)
+        yield from iter_line_events(f, keep_sidechain)
 
 
-def iter_line_events(lines):
+def iter_line_events(lines, keep_sidechain: bool = False):
     """iter_events over transcript lines already read (e.g. only a transcript's tail)."""
     for line in lines:
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if entry.get("isSidechain"):
+        if entry.get("isSidechain") and not keep_sidechain:
             continue
         kind = entry.get("type")
         stamp = (entry.get("timestamp") or "")[:19].replace("T", " ")
@@ -72,7 +76,8 @@ def iter_line_events(lines):
         if kind not in ("user", "assistant"):
             continue
         # Meta entries are Claude Code's own (caveats, reminders), except messages from a channel
-        # (the user writing from Telegram) and from peers (subagent reports, telegram-hub interrupts).
+        # (the user writing from Telegram), from peers (subagent reports, telegram-hub interrupts) and from the
+        # coordinator (messages to a running subagent).
         if entry.get("isMeta") and (entry.get("origin") or {}).get("kind") not in META_KEPT:
             continue
 
@@ -109,7 +114,7 @@ def format_event(kind: str, stamp: str, data, input_limit: int, result_limit: in
     return f"## [{stamp}] {kind.upper()}\n\n{data}\n"
 
 
-def render(transcript: Path) -> str:
+def render(transcript: Path, keep_sidechain: bool = False) -> str:
     out = [
         f"# Session history: {transcript.stem}",
         "",
@@ -117,7 +122,7 @@ def render(transcript: Path) -> str:
         f"tool inputs and results are clipped. Raw source: {transcript}",
         "",
     ]
-    for kind, stamp, data in iter_events(transcript):
+    for kind, stamp, data in iter_events(transcript, keep_sidechain):
         out.append(format_event(kind, stamp, data, TOOL_INPUT_LIMIT, TOOL_RESULT_LIMIT))
     return "\n".join(out)
 
@@ -125,13 +130,20 @@ def render(transcript: Path) -> str:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     payload = json.load(sys.stdin)
-    transcript = transcript_file.resolve(payload.get("transcript_path"), payload.get("session_id"))
+    agent_id = subagent_id(payload)
+    if agent_id is None:
+        transcript = transcript_file.resolve(payload.get("transcript_path"), payload.get("session_id"))
+        history = transcript.parent / transcript.stem / HISTORY_NAME
+    else:
+        found = transcript_file.subagent_transcript(payload, agent_id)
+        if found is None:
+            return
+        transcript = found
+        history = transcript.with_name(f"{transcript.stem}.{HISTORY_NAME}")
     if not transcript.is_file():
         return
 
-    history = transcript.parent / transcript.stem / "pre-compact-history.md"
-    history.parent.mkdir(parents=True, exist_ok=True)
-    history.write_text(render(transcript), encoding="utf-8")
+    write_text_atomic(history, render(transcript, keep_sidechain=agent_id is not None))
 
     context = (
         "The conversation was just compacted. The full pre-compaction history is on disk:\n"

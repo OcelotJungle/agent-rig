@@ -20,32 +20,12 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "base" / "hooks"))
 
 import subagent_tasks  # resolved next to this script by the path insert above
 import transcript_file  # noqa: E402  (base/hooks of the clone)
+from hook_agent import subagent_id  # noqa: E402  (base/hooks of the clone)
 
 HANDBACK_TOOL = "SubagentHandback"
 EVENT_STOP = "SubagentStop"
 EVENT_PRE_TOOL = "PreToolUse"
 BLOCK_EXIT_CODE = 2
-
-
-def transcript_path(payload, agent_id):
-    # SubagentStop names the subagent's transcript; otherwise it sits at <main dir>/<session_id>/subagents/agent-<id>.jsonl
-    # next to the main transcript, which every hook input carries.
-    # Both paths are named after the session's cwd, which may differ from where the session's files are, so the
-    # subagent transcript is looked up under the folder of the resolved main transcript.
-    own = payload.get("agent_transcript_path")
-    main = payload.get("transcript_path")
-    session = payload.get("session_id")
-    has_session = isinstance(session, str) and session
-    folder = transcript_file.resolve(main, session).parent if has_session and isinstance(main, str) and main else None
-    if isinstance(own, str) and own:
-        if folder is not None and not Path(own).is_file():
-            moved = folder / session / "subagents" / Path(own).name
-            if moved.is_file():
-                return moved
-        return Path(own)
-    if folder is not None:
-        return folder / session / "subagents" / f"agent-{agent_id}.jsonl"
-    return None
 
 
 def read_tasks(path):
@@ -59,17 +39,15 @@ def read_tasks(path):
 
 def live_tasks(payload, read=read_tasks):
     # The live (id, info) pairs of the calling subagent, or [] to allow.
-    if not isinstance(payload, dict):
-        return []
-    agent_id = payload.get("agent_id")
-    if not isinstance(agent_id, str) or not agent_id:
+    agent_id = subagent_id(payload)
+    if agent_id is None:
         return []
     event = payload.get("hook_event_name")
     if event == EVENT_PRE_TOOL and payload.get("tool_name") != HANDBACK_TOOL:
         return []
     if event not in (EVENT_STOP, EVENT_PRE_TOOL):
         return []
-    path = transcript_path(payload, agent_id)
+    path = transcript_file.subagent_transcript(payload, agent_id)
     tasks = read(path) if path is not None else None
     if tasks is None:
         return []

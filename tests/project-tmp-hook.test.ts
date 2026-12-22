@@ -49,7 +49,7 @@ done
 exit 0
 `;
 
-const runHook = (scratch: string, project: string, overrides: Record<string, string | undefined> = {}) => {
+const runHook = (scratch: string, project: string, overrides: Record<string, string | undefined> = {}, input = "") => {
 	const home = join(scratch, "home");
 	mkdirSync(home, { recursive: true });
 	const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
@@ -65,7 +65,7 @@ const runHook = (scratch: string, project: string, overrides: Record<string, str
 		...overrides,
 	};
 	const bash = process.platform === WINDOWS_PLATFORM ? WINDOWS_BASH : POSIX_BASH;
-	return spawnSync(bash, [HOOK_SCRIPT], { cwd: project, env, encoding: "utf8" });
+	return spawnSync(bash, [HOOK_SCRIPT], { cwd: project, env, input, encoding: "utf8" });
 };
 
 // Environment for cleanup tests: the Bash temp already names the project .tmp, so only cleanup output shows.
@@ -219,6 +219,44 @@ describe("project-tmp.sh SessionStart warnings", () => {
 		const result = runHook(scratch, home, { CLAUDE_PROJECT_DIR: home });
 
 		expect(result.stdout).toBe("");
+	});
+});
+
+describe("project-tmp.sh inside a subagent", () => {
+	let scratch: string;
+	let project: string;
+	let envFile: string;
+
+	beforeEach(() => {
+		scratch = mkdtempSync(join(tmpdir(), "project-tmp-subagent-"));
+		project = join(scratch, "project");
+		envFile = join(scratch, "claude-env");
+		mkdirSync(project);
+		writeFileSync(envFile, "");
+	});
+
+	afterEach(() => {
+		rmSync(scratch, { recursive: true, force: true });
+	});
+
+	const compaction = (extra: Record<string, string>): string => JSON.stringify({ hook_event_name: "SessionStart", source: "compact", ...extra });
+
+	test("does nothing", () => {
+		const result = runHook(scratch, project, { CLAUDE_ENV_FILE: envFile }, compaction({ agent_id: "a1b2", agent_type: "general-purpose" }));
+
+		expect(result.status).toBe(PROCESS_SUCCESS);
+		expect(result.stdout).toBe("");
+		expect(readFileSync(envFile, "utf8")).toBe("");
+		expect(existsSync(join(project, ".tmp"))).toBe(false);
+		expect(existsSync(join(project, ".claude"))).toBe(false);
+	});
+
+	test("still runs at a compaction of the main session", () => {
+		const result = runHook(scratch, project, { CLAUDE_ENV_FILE: envFile }, compaction({}));
+
+		expect(result.status).toBe(PROCESS_SUCCESS);
+		expect(readFileSync(envFile, "utf8")).toContain("# project-tmp hook");
+		expect(existsSync(join(project, ".tmp"))).toBe(true);
 	});
 });
 

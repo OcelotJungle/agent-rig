@@ -14,9 +14,12 @@ import sys
 import time
 from pathlib import Path
 
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]  # hooks run from the clone: <root>/features/<feature>/hooks
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(REPOSITORY_ROOT / "base" / "hooks"))
 
 import analysis_file  # resolved next to this script by the path insert above
+from hook_agent import subagent_id  # noqa: E402  (base/hooks of the clone)
 
 AGENT_TOOL = "Agent"
 HOOK_EVENT = "PreToolUse"
@@ -59,7 +62,7 @@ def decision(payload, now):
     # Returns the deny output, or None to allow the call.
     if not isinstance(payload, dict) or payload.get("tool_name") != AGENT_TOOL:
         return None
-    if payload.get("agent_id"):
+    if subagent_id(payload) is not None:
         return None
     cwd = payload.get("cwd")
     if cwd is not None and not isinstance(cwd, str):

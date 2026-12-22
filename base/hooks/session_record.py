@@ -5,7 +5,7 @@ Run by the SessionStart and SessionEnd hooks as `python -I session_record.py sta
 `start` writes the session record (no process fields) and its own process file; the process is the CLAUDE_PID value when it
 is a claude ancestor of the hook, otherwise the nearest claude ancestor. It also deletes process files whose process is
 gone and turns a still-running legacy pid of the record into a process file. `end` deletes only its own process file.
-The hook prints nothing and always exits 0.
+The hook prints nothing and always exits 0. Fired inside a subagent it does nothing: the record is the main session's.
 Process table: NtQuerySystemInformation in-process on Windows, /proc on Linux. Other systems get pid null and a pid_error.
 Two more modes print JSON and exit 1 on failure: `created-at <pid>...` (creation time per pid) and `list` (every process with its command line).
 """
@@ -15,10 +15,14 @@ import json
 import os
 import re
 import sys
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from atomic_file import write_text_atomic  # noqa: E402  (next to this script, `-I` leaves its folder off sys.path)
+from hook_agent import subagent_id  # noqa: E402
 
 SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 MAX_ANCESTOR_DEPTH = 64
@@ -289,16 +293,7 @@ def read_record(path):
 
 
 def write_json_atomic(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, indent=2)
-            handle.write("\n")
-        os.replace(temp, path)
-    finally:
-        with contextlib.suppress(OSError):
-            os.unlink(temp)
+    write_text_atomic(path, json.dumps(data, indent=2) + "\n")
 
 
 def string_or_null(data, key):
@@ -345,7 +340,7 @@ def run_event(event, stdin_text, home, env, start_pid, load_table, now):
     if event not in EVENTS:
         return
     data = parse_hook_input(stdin_text)
-    if data is None or not session_id_valid(data.get("session_id")):
+    if data is None or subagent_id(data) is not None or not session_id_valid(data.get("session_id")):
         return
     sessions_dir = home.joinpath(*SESSIONS_DIR_PARTS)
     path = sessions_dir / f"{data['session_id']}.json"

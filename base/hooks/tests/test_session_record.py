@@ -313,6 +313,19 @@ class SessionRecordTests(unittest.TestCase):
         self.assertIsNone(record["pid_error"])
         self.assertEqual(record["started_at"], "2026-11-15T10:00:00Z")
 
+    def test_a_start_inside_a_subagent_leaves_the_main_record_alone(self):
+        self.run_hook("start", self.start_data())
+        record, process = self.read(), self.read_process(CLAUDE_INNER)
+        self.run_hook("start", self.start_data(source="compact", agent_id="a1b2", agent_type="general-purpose"), now=LATER)
+        self.assertEqual(self.read(), record)
+        self.assertEqual(self.read_process(CLAUDE_INNER), process)
+        self.assertEqual(self.loads, 1)
+
+    def test_an_end_inside_a_subagent_keeps_the_main_process_file(self):
+        self.run_hook("start", self.start_data())
+        self.run_hook("end", {"session_id": SESSION, "hook_event_name": "SessionEnd", "agent_id": "a1b2"})
+        self.assertEqual(self.process_pids(), [CLAUDE_INNER])
+
     def test_start_writes_its_own_process_file(self):
         self.run_hook("start", self.start_data())
         self.assertEqual(self.process_pids(), [CLAUDE_INNER])
