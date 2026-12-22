@@ -25,7 +25,8 @@ const seedInstalled = (): ReturnType<typeof createMemoryRuntime> => {
 	harness.fs.seed(`${HOME}/.codex/AGENTS.md`, RULE_BLOCK);
 	harness.fs.seed(`${HOME}/.agent-rig/generated/CLAUDE.md`, "");
 	harness.fs.seed(`${HOME}/.claude/CLAUDE.md`, "@../.codex/AGENTS.md\n@../.agent-rig/generated/CLAUDE.md\n");
-	harness.fs.seed(`${HOME}/.claude/settings.json`, "{}\n");
+	harness.fs.seed(`${HOME}/.claude/output-styles/agent-rig.md`, RULE_BLOCK);
+	harness.fs.seed(`${HOME}/.claude/settings.json`, "{\"outputStyle\":\"agent-rig\"}\n");
 	return harness;
 };
 

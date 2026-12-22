@@ -7,7 +7,7 @@ import type { RuntimePorts } from "../ports.js";
 import type { HookPrograms } from "../hook-programs.js";
 
 import { toSlashPath } from "../file-system.js";
-import { ensureClaudeImports } from "../rules/assemble-rules.js";
+import { OUTPUT_STYLE_NAME, ensureClaudeImports } from "../rules/assemble-rules.js";
 import { resolvePlaceholders } from "../placeholders.js";
 import { resolveHookPrograms, resolvedHookCommand } from "../hook-programs.js";
 import { mergeSettings } from "../settings/merge-settings.js";
@@ -67,7 +67,9 @@ export type CheckData = { checked: true };
 export const checkRig = async (runtime: RuntimePorts): Promise<ApiResult<CheckData>> => {
 	const inspection = await inspectRig(runtime);
 	if (!inspection.ok) return apiFail(CHECK_ERROR_UNREADABLE, inspection.error);
-	const { problems, environmentProblems } = inspection.value;
+	const { environmentProblems } = inspection.value;
+	// Not part of inspectRig: `rig update` rolls back on its problems, and the user's own choice of style is no defect of the update.
+	const problems = [...inspection.value.problems, ...await outputStyleProblems(runtime, messagesFor(runtime.language))];
 	if (problems.length > 0) return apiFail(CHECK_ERROR_FAILED, [...problems, ...environmentProblems].join("\n"));
 	if (environmentProblems.length > 0) return apiFail(CHECK_ERROR_ENVIRONMENT, environmentProblems.join("\n"));
 	return apiOk({ checked: true });
@@ -90,14 +92,18 @@ export const inspectRig = async (runtime: RuntimePorts): Promise<Result<RigInspe
 	const generatedPath = pathJoin(runtime.home, ".agent-rig", "generated", "CLAUDE.md");
 	const claudePath = pathJoin(runtime.home, ".claude", "CLAUDE.md");
 	const settingsPath = pathJoin(runtime.home, ".claude", "settings.json");
-	const [codex, generated, claude, settings] = await Promise.all([
+	const stylePath = pathJoin(runtime.home, ".claude", "output-styles", `${OUTPUT_STYLE_NAME}.md`);
+	const [codex, style, generated, claude, settings] = await Promise.all([
 		readText(runtime, codexPath, messages),
+		readText(runtime, stylePath, messages),
 		readText(runtime, generatedPath, messages),
 		readText(runtime, claudePath, messages),
 		readText(runtime, settingsPath, messages),
 	]);
 	if (!codex.ok) problems.push(codex.error);
 	else if (!hasRuleBlock(codex.value)) problems.push(messages.check.ruleBlockMissing(codexPath));
+	if (!style.ok) problems.push(style.error);
+	else if (!hasRuleBlock(style.value)) problems.push(messages.check.ruleBlockMissing(stylePath));
 	if (!generated.ok) problems.push(generated.error);
 	if (!claude.ok) problems.push(claude.error);
 	else {
@@ -139,6 +145,25 @@ export const inspectRig = async (runtime: RuntimePorts): Promise<Result<RigInspe
 		else if (!service.value) problems.push(messages.check.serviceNotRunning());
 	}
 	return ok({ problems, environmentProblems });
+};
+
+// The main session gets its own rules only while the output style in effect is rig's. The settings files are read
+// strongest first, as Claude Code does for a session started in the current folder.
+const outputStyleProblems = async (runtime: RuntimePorts, messages: Messages): Promise<string[]> => {
+	const projectHome = pathJoin(runtime.currentDirectory, ".claude");
+	const userPath = pathJoin(runtime.home, ".claude", "settings.json");
+	for (const path of [pathJoin(projectHome, "settings.local.json"), pathJoin(projectHome, "settings.json"), userPath]) {
+		if (await runtime.fs.modifiedAt(path) === null) continue;
+		const text = await readText(runtime, path, messages);
+		const settings = text.ok ? parseJson(text.value, messages) : text;
+		// inspectRig already reports a user settings file that cannot be read or parsed.
+		if (!settings.ok) return path === userPath ? [] : [`${path}: ${settings.error}`];
+		if (!isRecord(settings.value) || settings.value.outputStyle === undefined) continue;
+		return settings.value.outputStyle === OUTPUT_STYLE_NAME
+			? []
+			: [messages.check.outputStyleOther(path, JSON.stringify(settings.value.outputStyle))];
+	}
+	return [messages.check.outputStyleUnset(userPath)];
 };
 
 // A hub that is mid-restart answers "not running" for a moment, so a stopped answer is asked again over the restart pause.

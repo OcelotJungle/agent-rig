@@ -21,6 +21,8 @@ from Telegram, and the developer of `rig` works from a working copy of the same 
 - **Main files:** `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, `~/.codex/AGENTS.md`.
 - **Shared rules:** text for all agents, it lives in the `AGENTS.md` block.
 - **Claude rules:** text for Claude only, it lives in the generated file.
+- **Main-session rules:** text for the Claude main session only, it lives in the output style file. Claude subagents load
+  the `CLAUDE.md` files but never the output style (measured on Claude Code 2.1.355), so they do not carry it.
 - **`rig` entry:** a settings key, a hook entry, a plugin, an agent or skill file installed by `rig`.
 
 ## Goals
@@ -51,6 +53,7 @@ from Telegram, and the developer of `rig` works from a working copy of the same 
 | Features | Folders with a manifest, rules, hooks, skills | `<clone>/features/<name>/` |
 | State | Mode, clone paths, enabled features, `rig` entries, bad commits, language | `~/.agent-rig/state.json` |
 | Generated rules | Claude rules, the file belongs to `rig` | `~/.agent-rig/generated/CLAUDE.md` |
+| Output style | Main-session rules in a `rig` block, the text below the block belongs to the user | `~/.claude/output-styles/agent-rig.md` |
 | Events | A file for the hub, format below | `~/.agent-rig/events.jsonl` |
 | Log | Output of cron runs | `~/.agent-rig/update.log` |
 | Sessions | One record per Claude Code session, written by the `SessionStart` and `SessionEnd` hooks | `~/.agent-rig/sessions/<session_id>.json` |
@@ -142,7 +145,7 @@ is not a field and is derived from `config_dir`.
 ## Base and features
 
 The `feature.json` manifest sets: name, description, whether it is on at install, platforms, dependencies on other
-features, rule pieces with a target (`shared` or `claude`), hooks, settings keys, plugins, agents, skills, hub commands,
+features, rule pieces with a target (`shared`, `claude` or `main`), hooks, settings keys, plugins, agents, skills, hub commands,
 programs that must be on the machine, and how to install them without root. The description is a plain English string;
 the optional field `translations` holds the texts in the other languages,
 `{ "ru": { "description": "..." } }`, and `rig` shows the one in the current language, or the English one when the
@@ -184,7 +187,10 @@ The composition of the base and features. File paths are relative to the part's 
 `agents/`, `skills/` and `assets` are copied into `~/.claude`. Rule text therefore names helper files as
 `{{CLONE}}/base/tools/patchlib.py` and uses `{{HOME}}/.claude/...` only for what `rig` installs there or for the Claude
 Code locations (`CLAUDE.md`, `settings.json`, `skills/`, the directory itself); a test checks every such path.
-Sections are headings in `CLAUDE.md` and `~/.codex/AGENTS.md`.
+Sections are headings in `CLAUDE.md`, `~/.codex/AGENTS.md` and the output style file.
+
+The shipped `general-purpose` agent has `disallowedTools: Skill`: it gets no skill listing, which costs 14-57 KB at its
+start and again after every compaction.
 
 | Part | On at install | Platforms | Files | Hook | Rules |
 |---|---|---|---|---|---|
@@ -304,8 +310,15 @@ foreign and does not repeat events.
    `@../.agent-rig/generated/CLAUDE.md`. The exact line anywhere in the file is checked. If it is missing, it is added at
    the start of the file. The rest of the text does not change. Claude reads the shared rules through `AGENTS.md`, so they
    do not go into the generated file and are not duplicated. The person's text comes after the imports and outweighs them.
-4. **`~/.claude/settings.json`.** Merged by the ownership rules below.
-5. **Agents, skills, plugins.** Installed for enabled parts, removed for disabled ones. Plugins are installed through
+4. **`~/.claude/output-styles/agent-rig.md`.** The output style that holds the main-session rules. The file starts with
+   YAML front matter (`name: agent-rig`, a `description`, `keep-coding-instructions: true`), written when the file has
+   none and otherwise left as it is. The rules go into a block with the same markers as in `AGENTS.md`, right after the
+   front matter; the block is updated and its markers are repaired the same way, and it stays, empty, when there are no
+   main-session rules. The user's own text below the block does not change. The base sets `outputStyle` to `agent-rig`
+   in `settings.json`; a different style the user had already set there is kept. Running sessions see a changed style
+   only after a restart.
+5. **`~/.claude/settings.json`.** Merged by the ownership rules below.
+6. **Agents, skills, plugins.** Installed for enabled parts, removed for disabled ones. Plugins are installed through
    `claude plugin`. An installed plugin is up to date only by the facts of its installed copy, never by its id: apply reads
    `plugin list --json` and, for a plugin whose `version` differs from the `folderVersion` of its source folder, runs
    `claude plugin update <id> --scope user` (probed on Claude Code 2.1.325: it copies the new version into the plugin cache
@@ -363,7 +376,10 @@ failed; `git` never asks for a login (`GIT_TERMINAL_PROMPT=0`). The `systemctl -
   version from the `package.json` of the rig commit and the `plugin/package.json` of the hub commit, `versions` the full
   commit hash; an unknown version is `null`. `errors` holds only the errors recorded after the last `update-ok`; older ones
   stay in `events.jsonl`.
-- `rig check`: the generated files and imports are in place, `settings.json` parses, every recorded hook matches the
+- `rig check`: the generated files and imports are in place, the effective `outputStyle` is `agent-rig` (the first of
+  `.claude/settings.local.json` and `.claude/settings.json` in the current directory and `~/.claude/settings.json` that
+  sets the key; only the command reports this, `rig update` does not roll back on the user's own choice of style),
+  `settings.json` parses, every recorded hook matches the
   expected one by event, command, `args` and `matcher`, hooks are run the way Claude Code runs them (a hook with `args`
   is executed directly; a hook without `args` is a command string run through its shell: `bash -c`, or `powershell`
   when the hook's `shell` says so; any other `shell` fails the check) with a test event (for tool events it carries
@@ -625,8 +641,8 @@ Both repositories are public, license MIT.
 Done when everything passed:
 1. Docker, clean Ubuntu 24.04: `rig install` from scratch, `rig check` green.
 2. Turning each feature on and off: rules, hooks and settings change, a repeated `apply` changes nothing.
-3. Foreign `settings.json` keys, the `CLAUDE.md` text and the `AGENTS.md` text outside the block do not change at either
-   `apply` or update. A deleted import line returns, a changed value stays, broken markers are repaired without losing text.
+3. Foreign `settings.json` keys, the `CLAUDE.md` text, the `AGENTS.md` text outside the block and the output style text
+   outside the block do not change at either `apply` or update. A deleted import line returns, a changed value stays, broken markers are repaired without losing text.
 4. Update: a new commit is applied; a broken one is rolled back and no longer applied; a fix on top of it is applied.
 5. A new feature arrives off, enabled ones stay enabled.
 6. The hub did not come up after a restart: both repositories roll back.
@@ -668,5 +684,6 @@ install.
 
 Implementation: Bun/TS for `rig`; paths and the file format in `~/.agent-rig`; events through a file; `/bash` is part of
 `telegram`; a block with markers in `AGENTS.md`; the shared rules stay in `AGENTS.md` so that Claude does not read them
-twice; 5 minutes for the hub to come up; copying agents and skills into `~/.claude`; a changed entry of an enabled feature
+twice; the main-session rules go into an output style so that subagents do not carry them; 5 minutes for the hub to come
+up; copying agents and skills into `~/.claude`; a changed entry of an enabled feature
 stays with the human; accepting matching entries; one message catalog with `en` and `ru` for everything `rig` shows the human.

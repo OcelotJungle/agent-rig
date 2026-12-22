@@ -163,6 +163,57 @@ describe("rule assembly", () => {
   });
 });
 
+describe("output style assembly", () => {
+  const main: RuleChunk = { target: "main", text: "Main policy" };
+  const block = "<!-- rig:begin -->\nMain policy\n\n<!-- rig:end -->";
+  const newStyle = `---\nname: agent-rig\ndescription: Rules for the Claude main session, built by rig\nkeep-coding-instructions: true\n---\n${block}`;
+
+  test("creates the style file with front matter and the block, and keeps main text out of the other files", () => {
+    const result = assembleRules([shared, claude, main]);
+
+    expect(result.style).toBe(newStyle);
+    expect(result.codex).not.toContain("Main policy");
+    expect(result.claude).toBe("Claude policy\n");
+    expect(assembleRules([shared, claude, main], { style: result.style }).style).toBe(result.style);
+  });
+
+  test("replaces the block in place and keeps the user's text below it", () => {
+    const source = "---\nname: agent-rig\n---\n<!-- rig:begin -->\nold\n<!-- rig:end -->\nmy own text\n";
+    const result = assembleRules([main], { style: source });
+
+    expect(result.style).toBe(`---\nname: agent-rig\n---\n${block}\nmy own text\n`);
+    expect(result.repairs).toEqual([]);
+  });
+
+  test("inserts a missing block right after the existing front matter", () => {
+    const result = assembleRules([main], { style: "---\nname: mine\n---\nmy own text\n" });
+    const windows = assembleRules([main], { style: "\uFEFF---\r\nname: mine\r\n---" });
+
+    expect(result.style).toBe(`---\nname: mine\n---\n${block}\nmy own text\n`);
+    expect(windows.style).toBe("\uFEFF---\r\nname: mine\r\n---\r\n<!-- rig:begin -->\r\nMain policy\n\r\n<!-- rig:end -->");
+  });
+
+  test("puts new front matter above a file that has none", () => {
+    const result = assembleRules([main], { style: "my own text\n" });
+
+    expect(result.style).toBe(`${newStyle}\nmy own text\n`);
+  });
+
+  test("repairs one marker of the style file below its front matter", () => {
+    const result = assembleRules([main], { style: "---\nname: agent-rig\n---\n<!-- rig:begin -->\nold block\n" });
+
+    expect(result.style).toBe(`---\nname: agent-rig\n---\n${block}\nold block\n`);
+    expect(result.repairs).toEqual(["style"]);
+  });
+
+  test("keeps an empty block when no chunk is for the main session, as AGENTS.md does", () => {
+    const result = assembleRules([], { style: `${newStyle}\nmy own text\n` });
+
+    expect(result.style).toContain("keep-coding-instructions: true\n---\n<!-- rig:begin -->\n\n<!-- rig:end -->\nmy own text\n");
+    expect(result.codex).toBe("<!-- rig:begin -->\n\n<!-- rig:end -->");
+  });
+});
+
 describe("atomic rule file updates", () => {
   test("skips unchanged content, writes changed content atomically, and backs up once", async () => {
     const files = new Map<string, string>([["codex", "before"]]);

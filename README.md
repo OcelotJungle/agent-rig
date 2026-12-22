@@ -72,6 +72,8 @@ Write your own rules in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` as usual.
 
 - in `~/.codex/AGENTS.md` it is the block between `<!-- rig:begin -->` and `<!-- rig:end -->`;
 - in `~/.claude/CLAUDE.md` it is two import lines: `@../.codex/AGENTS.md` and `@../.agent-rig/generated/CLAUDE.md`;
+- in `~/.claude/output-styles/agent-rig.md` it is the same kind of block, right after the front matter; it holds the rules
+  for the Claude main session only, which the `outputStyle` setting `agent-rig` turns on;
 - in `~/.claude/settings.json` rig changes only the keys it wrote itself.
 
 Everything else in these files rig does not touch and keeps on every apply and update.

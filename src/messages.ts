@@ -179,6 +179,10 @@ export const en = {
 		hookProgramGone: (program: string): string => `Hook program ${program} no longer exists; run rig apply.`,
 		ruleBlockMissing: (path: string): string => `The built rules block was not found: ${path}`,
 		importsMissing: (path: string): string => `The rig imports were not found in ${path}`,
+		outputStyleOther: (path: string, value: string): string =>
+			`${path} sets outputStyle to ${value}, so the main session does not get rig's main-session rules; remove that key or set it to "agent-rig".`,
+		outputStyleUnset: (path: string): string =>
+			`outputStyle is not set in ${path}, so the main session does not get rig's main-session rules; run rig apply.`,
 		settingsInvalid: (error: string): string => `settings.json: ${error}`,
 		interpreterMissing: (command: string): string => `The interpreter ${command} was not found.`,
 		serviceNotRunning: (): string => "The telegram-hub service is not running.",

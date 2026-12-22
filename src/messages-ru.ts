@@ -164,6 +164,10 @@ export const ru: Messages = {
 		hookProgramGone: (program: string): string => `Программа хука ${program} больше не существует; запусти rig apply.`,
 		ruleBlockMissing: (path: string): string => `Не найден собранный блок правил: ${path}`,
 		importsMissing: (path: string): string => `Не найдены импорты rig в ${path}`,
+		outputStyleOther: (path: string, value: string): string =>
+			`${path} задаёт outputStyle ${value}, поэтому главная сессия не получает правила rig для главной сессии; убери этот ключ или поставь "agent-rig".`,
+		outputStyleUnset: (path: string): string =>
+			`outputStyle не задан в ${path}, поэтому главная сессия не получает правила rig для главной сессии; запусти rig apply.`,
 		settingsInvalid: (error: string): string => `settings.json: ${error}`,
 		interpreterMissing: (command: string): string => `Не найден интерпретатор ${command}.`,
 		serviceNotRunning: (): string => "Служба telegram-hub не запущена.",

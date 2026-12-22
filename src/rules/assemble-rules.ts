@@ -4,7 +4,10 @@ import type { Result } from "../result.js";
 import { chooseBackupPath } from "../backup-path.js";
 import { hashText } from "../content-hash.js";
 
-export type RuleTarget = "shared" | "claude";
+// Who reads a chunk: "shared" any agent, "claude" any Claude agent, "main" the Claude main session only.
+export const RULE_TARGETS = ["shared", "claude", "main"] as const;
+
+export type RuleTarget = (typeof RULE_TARGETS)[number];
 
 export type RuleChunk = {
   target: RuleTarget;
@@ -14,7 +17,8 @@ export type RuleChunk = {
 export type RuleTexts = {
   codex: string;
   claude: string;
-  repairs: Array<"codex">;
+  style: string;
+  repairs: Array<"codex" | "style">;
 };
 
 export type RuleFile = {
@@ -40,28 +44,38 @@ const MARKER_KIND_GROUP = 1;
 // A marker line: the marker alone on its line, indentation and trailing blanks tolerated for the repair path.
 const MARKER_LINE_PATTERN = /^[ \t]*<!-- rig:(begin|end) -->[ \t]*(?=\r\n|\n|\r|$)/gm;
 const MARKER_LINE_REMOVAL_PATTERN = /^[ \t]*<!-- rig:(?:begin|end) -->[ \t]*(?:\r\n|\n|\r|$)/gm;
+// The name of the Claude Code output style rig owns; settings.json selects it by this name.
+export const OUTPUT_STYLE_NAME = "agent-rig";
+// keep-coding-instructions: without it an output style replaces the coding part of Claude Code's system prompt.
+const STYLE_FRONT_MATTER = [
+  "---",
+  `name: ${OUTPUT_STYLE_NAME}`,
+  "description: Rules for the Claude main session, built by rig",
+  "keep-coding-instructions: true",
+  "---",
+];
+// YAML front matter: a first line "---" up to the next line "---", its line break included.
+const FRONT_MATTER_PATTERN = /^---[ \t]*(?:\r\n|\n|\r)(?:[\s\S]*?(?:\r\n|\n|\r))??---[ \t]*(?:\r\n|\n|\r|$)/;
+const LINE_BREAK_END_PATTERN = /[\r\n]$/;
 
 export function assembleRules(
   chunks: readonly RuleChunk[],
-  existing: { codex?: string } = {},
+  existing: { codex?: string; style?: string } = {},
 ): RuleTexts {
-  const source = existing.codex ?? "";
-  const newline = source.includes("\r\n") ? "\r\n" : "\n";
-  const shared = chunks
-    .filter((chunk) => chunk.target === "shared")
-    .map(endWithNewline)
-    .join(newline);
-  const claude = chunks
-    .filter((chunk) => chunk.target === "claude")
-    .map(endWithNewline)
-    .join(newline);
-  const block = `${BEGIN_MARKER}${newline}${shared}${newline}${END_MARKER}`;
-  const codexResult = assembleCodexBlock(source, block, newline);
+  const codexSource = existing.codex ?? "";
+  const styleSource = existing.style ?? "";
+  const codexNewline = detectNewline(codexSource);
+  const codex = assembleBlockFile(codexSource, joinChunks(chunks, "shared", codexNewline), null);
+  const style = assembleBlockFile(styleSource, joinChunks(chunks, "main", detectNewline(styleSource)), STYLE_FRONT_MATTER);
+  const repairs: RuleTexts["repairs"] = [];
+  if (codex.repaired) repairs.push("codex");
+  if (style.repaired) repairs.push("style");
 
   return {
-    codex: codexResult.content,
-    claude,
-    repairs: codexResult.repaired ? ["codex"] : [],
+    codex: codex.content,
+    claude: joinChunks(chunks, "claude", codexNewline),
+    style: style.content,
+    repairs,
   };
 }
 
@@ -156,13 +170,24 @@ export async function executeRuleFilePlan(plan: RuleFilePlan, ports: RuleFilePor
   return { ok: true, value: undefined };
 }
 
-function assembleCodexBlock(
+// Writes the rig block into a file that also holds the user's own text: a valid block is replaced where it stands,
+// otherwise the block goes to the top. A file that needs YAML front matter keeps it above the block, and gets
+// `frontMatter` when it has none.
+function assembleBlockFile(
   source: string,
-  block: string,
-  newline: string,
+  rules: string,
+  frontMatter: readonly string[] | null,
 ): { content: string; repaired: boolean } {
+  const newline = detectNewline(source);
+  const block = `${BEGIN_MARKER}${newline}${rules}${newline}${END_MARKER}`;
   const hasBom = source.startsWith(UTF8_BOM);
-  const body = hasBom ? source.slice(UTF8_BOM.length) : source;
+  const text = hasBom ? source.slice(UTF8_BOM.length) : source;
+  const existingHead = frontMatter === null ? "" : FRONT_MATTER_PATTERN.exec(text)?.[0] ?? "";
+  const body = text.slice(existingHead.length);
+  let head = existingHead;
+  if (frontMatter !== null && existingHead === "") head = `${frontMatter.join(newline)}${newline}`;
+  else if (existingHead !== "" && !LINE_BREAK_END_PATTERN.test(existingHead)) head = `${existingHead}${newline}`;
+  const prefix = `${hasBom ? UTF8_BOM : ""}${head}`;
   // Only a marker that is alone on its line counts. The same text inside a sentence is the user's own words.
   const markerLines = [...body.matchAll(MARKER_LINE_PATTERN)];
   const beginLines = markerLines.filter((line) => line[MARKER_KIND_GROUP] === "begin");
@@ -176,19 +201,25 @@ function assembleCodexBlock(
 
   if (isValidPair) {
     return {
-      content: `${hasBom ? UTF8_BOM : ""}${body.slice(0, beginLine.index)}${block}${body.slice(endLine.index + END_MARKER.length)}`,
+      content: `${prefix}${body.slice(0, beginLine.index)}${block}${body.slice(endLine.index + END_MARKER.length)}`,
       repaired: false,
     };
   }
 
   const repaired = markerLines.length > 0;
   const preserved = body.replace(MARKER_LINE_REMOVAL_PATTERN, "");
-  const prefix = hasBom ? UTF8_BOM : "";
   const separator = preserved.length > 0 ? newline : "";
   return {
     content: `${prefix}${block}${separator}${preserved}`,
     repaired,
   };
+}
+
+function joinChunks(chunks: readonly RuleChunk[], target: RuleTarget, newline: string): string {
+  return chunks
+    .filter((chunk) => chunk.target === target)
+    .map(endWithNewline)
+    .join(newline);
 }
 
 // Chunks are joined with one newline, which leaves a blank line between them only when each chunk ends with a newline.

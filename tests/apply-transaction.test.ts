@@ -21,6 +21,7 @@ const SETTINGS_PATH = `${HOME}/.claude/settings.json`;
 const NOTE_PATH = `${HOME}/.claude/notes/note.md`;
 const HELPER_PATH = `${HOME}/.claude/agents/helper.md`;
 const CODEX_PATH = `${HOME}/.codex/AGENTS.md`;
+const STYLE_PATH = `${HOME}/.claude/output-styles/agent-rig.md`;
 const PLUGIN_ID = "demo@claude-plugins-official";
 const HUB_PLUGIN = "telegram-hub";
 const HUB_MANIFEST_PATH = `${HUB}/.claude-plugin/marketplace.json`;
@@ -180,6 +181,34 @@ describe("apply survives a kill at every write step (A1)", () => {
 			expect(new Set(ids).size).toBe(ids.length);
 		}
 		expect(completedWithoutKill).toBe(true);
+	});
+});
+
+describe("main-session rules", () => {
+	const seedMainRule = (harness: MemoryRuntimeHarness): RigState => {
+		seedFeature(harness.fs, REPO, baseManifest());
+		seedFeature(harness.fs, REPO, featureManifest("demo", { rules: [{ path: "rules/main.md", target: "main" }] }));
+		harness.fs.seed(`${REPO}/features/demo/rules/main.md`, "Main policy\n");
+		return seedInitialState(harness, { demo: true });
+	};
+
+	test("apply writes them into the output style only and lists that file as changed", async () => {
+		const harness = createMemoryRuntime();
+		const outcome = await applyOk(harness, seedMainRule(harness));
+
+		expect(harness.fs.files.get(STYLE_PATH)).toContain("keep-coding-instructions: true\n---\n<!-- rig:begin -->\nMain policy\n");
+		expect(harness.fs.files.get(CODEX_PATH)).not.toContain("Main policy");
+		expect(harness.fs.files.get(`${HOME}/.agent-rig/generated/CLAUDE.md`)).not.toContain("Main policy");
+		expect(outcome.changedFiles).toContain(STYLE_PATH);
+	});
+
+	test("apply keeps the user's text below the block and reports a restored block by the style file's path", async () => {
+		const harness = createMemoryRuntime();
+		harness.fs.seed(STYLE_PATH, "---\nname: agent-rig\n---\n<!-- rig:begin -->\nmy own text\n");
+		await applyOk(harness, seedMainRule(harness));
+
+		expect(harness.fs.files.get(STYLE_PATH)).toBe("---\nname: agent-rig\n---\n<!-- rig:begin -->\nMain policy\n\n<!-- rig:end -->\nmy own text\n");
+		expect(readEvents(harness).some((event) => event.text.includes(STYLE_PATH))).toBe(true);
 	});
 });
 

@@ -9,12 +9,13 @@ import type { RuntimePorts } from "./ports.js";
 import type { FileSystem } from "./file-system.js";
 import type { HookPrograms } from "./hook-programs.js";
 import type { ProgressEvent } from "./output.js";
+import type { RuleChunk } from "./rules/assemble-rules.js";
 
 import { buildJournal, emitJournalEvents, isRigRecordKey, planEvents, recoverRecords } from "./apply-journal.js";
 import { executeAssetOperations, planAssets, applyPlugins } from "./assets/installer.js";
 import { chooseBackupPath } from "./backup-path.js";
 import { hashText } from "./content-hash.js";
-import { assembleRules, ensureClaudeImports, executeRuleFilePlan, planRuleFiles } from "./rules/assemble-rules.js";
+import { OUTPUT_STYLE_NAME, assembleRules, ensureClaudeImports, executeRuleFilePlan, planRuleFiles } from "./rules/assemble-rules.js";
 import { resolveJsonPlaceholders, resolvePlaceholders } from "./placeholders.js";
 import { resolveHookPrograms, resolvedHookCommand } from "./hook-programs.js";
 import { mergeSettings } from "./settings/merge-settings.js";
@@ -79,14 +80,17 @@ export const applyRig = async (
 	const claudePath = joinPath(claudeHome, "CLAUDE.md");
 	const settingsPath = joinPath(claudeHome, SETTINGS_FILENAME);
 	const statePath = joinPath(runtime.home, ".agent-rig", "state.json");
-	const [codexRead, generatedRead, claudeRead, settingsRead, stateRead] = await Promise.all([
+	const stylePath = joinPath(claudeHome, "output-styles", `${OUTPUT_STYLE_NAME}.md`);
+	const [codexRead, styleRead, generatedRead, claudeRead, settingsRead, stateRead] = await Promise.all([
 		readOptional(runtime, codexPath, messages),
+		readOptional(runtime, stylePath, messages),
 		readOptional(runtime, generatedPath, messages),
 		readOptional(runtime, claudePath, messages),
 		readOptional(runtime, settingsPath, messages),
 		readOptional(runtime, statePath, messages),
 	]);
 	if (!codexRead.ok) return codexRead;
+	if (!styleRead.ok) return styleRead;
 	if (!generatedRead.ok) return generatedRead;
 	if (!claudeRead.ok) return claudeRead;
 	if (!settingsRead.ok) return settingsRead;
@@ -130,7 +134,7 @@ export const applyRig = async (
 	};
 	const chunksResult = await loadRuleChunks(runtime, manifests, enabled, platform, request.state.paths.repo, placeholders);
 	if (!chunksResult.ok) return chunksResult;
-	const assembled = assembleRules(chunksResult.value, { codex: codexRead.value ?? "" });
+	const assembled = assembleRules(chunksResult.value, { codex: codexRead.value ?? "", style: styleRead.value ?? "" });
 	const desiredSettingsResult = buildDesiredSettings(manifests, enabled, runtime, placeholders, request.state.mode, hookPrograms.value);
 	if (!desiredSettingsResult.ok) return desiredSettingsResult;
 	const settingRecords = parseSettingRecords(records);
@@ -158,6 +162,7 @@ export const applyRig = async (
 	if (!assetPlanned.ok) return assetPlanned;
 	const ruleFiles = [
 		{ path: codexPath, content: assembled.codex },
+		{ path: stylePath, content: assembled.style },
 		{ path: generatedPath, content: assembled.claude },
 		{ path: claudePath, content: ensureClaudeImports(claudeRead.value ?? "") },
 	];
@@ -219,8 +224,9 @@ export const applyRig = async (
 	for (const [id, record] of Object.entries(plugins.value.records)) nextRecords[`${PLUGIN_RECORD_PREFIX}${id}`] = JSON.stringify(record);
 
 	const plannedEvents: PlannedEvent[] = [];
+	const blockPaths = { codex: codexPath, style: stylePath };
 	for (const repair of assembled.repairs) {
-		plannedEvents.push({ type: "block-restored", level: "warn", text: messages.apply.blockRestored(repair === "codex" ? codexPath : repair) });
+		plannedEvents.push({ type: "block-restored", level: "warn", text: messages.apply.blockRestored(blockPaths[repair]) });
 	}
 	for (const event of settingsMerge.events) plannedEvents.push({ type: event.type, level: event.level, text: event.text });
 	for (const event of assetPlanned.value.events) {
@@ -416,9 +422,9 @@ const loadRuleChunks = async (
 	platform: RuntimePorts["platform"],
 	repoPath: string,
 	placeholders: Readonly<Record<string, string>>,
-): Promise<Result<Array<{ target: "shared" | "claude"; text: string }>>> => {
+): Promise<Result<RuleChunk[]>> => {
 	const messages = messagesFor(runtime.language);
-	const chunks: Array<{ target: "shared" | "claude"; text: string }> = [];
+	const chunks: RuleChunk[] = [];
 	for (const feature of manifests) {
 		if (!enabled.has(feature.name) || !feature.platforms.includes(platform)) continue;
 		for (const rule of feature.rules) {

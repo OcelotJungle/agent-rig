@@ -268,7 +268,7 @@ describe("command wiring", () => {
 		const harness = createMemoryRuntime();
 		seedFeature(harness.fs, REPO, baseManifest());
 		seedState(harness.fs, {});
-		seedCheckableRig(harness.fs, "{}\n", "<!-- rig:end -->\n<!-- rig:begin -->\n");
+		seedCheckableRig(harness.fs, CHECKABLE_SETTINGS, "<!-- rig:end -->\n<!-- rig:begin -->\n");
 
 		const result = await checkRig(harness.runtime);
 		expect(result.ok).toBe(false);
@@ -281,7 +281,7 @@ describe("command wiring", () => {
 		seedFeature(harness.fs, REPO, baseManifest());
 		seedFeature(harness.fs, REPO, featureManifest("reflection", { hooks: [REFLECT_HOOK] }));
 		seedState(harness.fs, { reflection: true });
-		seedCheckableRig(harness.fs, "{}\n");
+		seedCheckableRig(harness.fs, CHECKABLE_SETTINGS);
 
 		const result = await checkRig(harness.runtime);
 		expect(result.ok).toBe(false);
@@ -335,7 +335,7 @@ describe("command wiring", () => {
 		const harness = createMemoryRuntime("windows");
 		seedFeature(harness.fs, REPO, baseManifest());
 		seedState(harness.fs, {});
-		seedCheckableRig(harness.fs, "{}\n");
+		seedCheckableRig(harness.fs, CHECKABLE_SETTINGS);
 
 		await checkRig(harness.runtime);
 		expect(harness.processCalls.map((call) => call.command)).not.toContain("bash");
@@ -385,6 +385,59 @@ describe("command wiring", () => {
 		expect(failed.ok).toBe(false);
 		if (failed.ok) return;
 		expect(failed.error.message).toContain("zsh");
+	});
+
+	test("check reports an output style other than agent-rig, the project's local settings winning over the project's and the user's", async () => {
+		const check = async (files: Record<string, string>) => {
+			const harness = createMemoryRuntime();
+			seedFeature(harness.fs, REPO, baseManifest());
+			seedState(harness.fs, {});
+			seedCheckableRig(harness.fs, CHECKABLE_SETTINGS);
+			for (const [path, text] of Object.entries(files)) harness.fs.seed(path, text);
+			const result = await checkRig(harness.runtime);
+			const inspection = await inspectRig(harness.runtime);
+			// `rig update` rolls back on what inspectRig reports, so the user's own choice of style stays out of it.
+			expect(inspection.ok && inspection.value.problems).toEqual([]);
+			return result.ok ? "" : result.error.message;
+		};
+		const other = '{"outputStyle":"Explanatory"}\n';
+
+		expect(await check({})).toBe("");
+		expect(await check({ [PROJECT_SETTINGS_PATH]: other })).toContain(`${PROJECT_SETTINGS_PATH} sets outputStyle to "Explanatory"`);
+		expect(await check({ [PROJECT_LOCAL_SETTINGS_PATH]: other })).toContain(`${PROJECT_LOCAL_SETTINGS_PATH} sets outputStyle`);
+		expect(await check({ [PROJECT_SETTINGS_PATH]: other, [PROJECT_LOCAL_SETTINGS_PATH]: CHECKABLE_SETTINGS })).toBe("");
+		expect(await check({ [PROJECT_SETTINGS_PATH]: "{}\n" })).toBe("");
+		expect(await check({ [`${HOME}/.claude/settings.json`]: other })).toContain(`${HOME}/.claude/settings.json sets outputStyle`);
+		expect(await check({ [`${HOME}/.claude/settings.json`]: "{}\n" })).toContain(`outputStyle is not set in ${HOME}/.claude/settings.json`);
+		expect(await check({ [PROJECT_SETTINGS_PATH]: "not json" })).toContain(PROJECT_SETTINGS_PATH);
+	});
+
+	test("check fails when the output style file has no rule block", async () => {
+		const harness = createMemoryRuntime();
+		seedFeature(harness.fs, REPO, baseManifest());
+		seedState(harness.fs, {});
+		seedCheckableRig(harness.fs, CHECKABLE_SETTINGS);
+		harness.fs.seed(STYLE_PATH, "my own text\n");
+
+		const result = await checkRig(harness.runtime);
+		expect(result.ok).toBe(false);
+		if (result.ok) return;
+		expect(result.error.message).toContain(`The built rules block was not found: ${STYLE_PATH}`);
+	});
+
+	test("apply of the shipped features selects the output style, writes its file and drops Skill from the executor agent", async () => {
+		const harness = createMemoryRuntime();
+		seedShippedRepository(harness.fs);
+		seedHubManifest(harness.fs, HUB, "telegram-hub-local");
+		const state = seedState(harness.fs, {});
+
+		const applied = await applyRig(harness.runtime, { state, mode: "install" });
+
+		expect(applied.ok).toBe(true);
+		expect(harness.fs.files.get(`${HOME}/.claude/settings.json`)).toContain('"outputStyle": "agent-rig"');
+		expect(harness.fs.files.get(STYLE_PATH)).toStartWith("---\nname: agent-rig\n");
+		expect(harness.fs.files.get(STYLE_PATH)).toContain("<!-- rig:begin -->");
+		expect(harness.fs.files.get(`${HOME}/.claude/agents/general-purpose.md`)).toContain("\ndisallowedTools: Skill\n");
 	});
 
 	test("a running hub is asked once and needs no restart pause", async () => {
@@ -618,6 +671,10 @@ const seedState = (fs: ReturnType<typeof createMemoryRuntime>["fs"], features: R
 };
 
 const CODEX_RULE_BLOCK = "<!-- rig:begin -->\n<!-- rig:end -->\n";
+const CHECKABLE_SETTINGS = "{\"outputStyle\":\"agent-rig\"}\n";
+const STYLE_PATH = `${HOME}/.claude/output-styles/agent-rig.md`;
+const PROJECT_SETTINGS_PATH = `${REPO}/.claude/settings.json`;
+const PROJECT_LOCAL_SETTINGS_PATH = `${REPO}/.claude/settings.local.json`;
 const GIT_BASH_PATH = "C:/Git/bin/bash.exe";
 const REFLECT_HOOK = {
 	event: "Stop",
@@ -631,7 +688,7 @@ const GUARD_HOOK = {
 	command: "{{PYTHON}}",
 	args: ["{{CLONE}}/base/hooks/no_ampersand.py"],
 };
-const settingsWithHooks = (hooks: Record<string, unknown>): string => `${JSON.stringify({ hooks }, null, 2)}\n`;
+const settingsWithHooks = (hooks: Record<string, unknown>): string => `${JSON.stringify({ outputStyle: "agent-rig", hooks }, null, 2)}\n`;
 const REFLECT_HOOK_SETTINGS = settingsWithHooks({
 	Stop: [{ matcher: "", hooks: [{ type: "command", command: "/usr/bin/python3", args: [`${REPO}/features/reflection/hooks/reflect.py`] }] }],
 });
@@ -649,13 +706,15 @@ const seedTelegramRig = (fs: ReturnType<typeof createMemoryRuntime>["fs"]): void
 	seedFeature(fs, REPO, baseManifest());
 	seedFeature(fs, REPO, featureManifest("telegram"));
 	seedState(fs, { telegram: true });
-	seedCheckableRig(fs, "{}\n");
+	seedCheckableRig(fs, CHECKABLE_SETTINGS);
 };
 
-// Seeds the files checkRig reads: the Codex rule block, the generated rules, the Claude imports and settings.json.
+// Seeds the files checkRig reads: the Codex rule block, the generated rules, the Claude imports, the output style
+// and settings.json.
 const seedCheckableRig = (fs: ReturnType<typeof createMemoryRuntime>["fs"], settingsText: string, codexText = CODEX_RULE_BLOCK): void => {
 	fs.seed(`${HOME}/.codex/AGENTS.md`, codexText);
 	fs.seed(`${HOME}/.agent-rig/generated/CLAUDE.md`, "");
 	fs.seed(`${HOME}/.claude/CLAUDE.md`, "@../.codex/AGENTS.md\n@../.agent-rig/generated/CLAUDE.md\n");
+	fs.seed(STYLE_PATH, CODEX_RULE_BLOCK);
 	fs.seed(`${HOME}/.claude/settings.json`, settingsText);
 };

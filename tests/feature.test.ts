@@ -74,6 +74,12 @@ describe("feature manifests", () => {
 		if (!result.ok) expect(result.error).toContain("codex");
 	});
 
+	test("accepts the rule targets shared, claude and main and rejects any other", () => {
+		const withTarget = (target: string) => ({ ...manifest(), rules: [{ target, path: "rules/r.md" }] });
+		for (const target of ["shared", "claude", "main"]) expect(validateFeature(withTarget(target), TEST_MESSAGES).ok).toBe(true);
+		expect(validateFeature(withTarget("subagent"), TEST_MESSAGES).ok).toBe(false);
+	});
+
 	test("rejects a description that is not a plain string, because the previous release reads new manifests", () => {
 		const objectDescription = validateFeature({ ...manifest(), description: { en: "Codex", ru: "Codex (ru)" } }, TEST_MESSAGES);
 		expect(objectDescription.ok).toBe(false);

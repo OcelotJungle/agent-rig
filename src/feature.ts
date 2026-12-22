@@ -1,10 +1,12 @@
 import type { FileSystem } from "./file-system.js";
 import type { Messages, TranslatedLanguage } from "./messages.js";
 import type { Result } from "./result.js";
+import type { RuleTarget } from "./rules/assemble-rules.js";
 
 import { joinPath } from "./file-system.js";
 import { isTranslatedLanguage } from "./messages.js";
 import { err, errorText, ok } from "./result.js";
+import { RULE_TARGETS } from "./rules/assemble-rules.js";
 
 const REQUIRED_LISTS = [
 	"platforms",
@@ -23,7 +25,7 @@ const REQUIRED_LISTS = [
 export type Platform = "linux" | "windows" | "darwin";
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type RuleChunk = {
-	target: "shared" | "claude";
+	target: RuleTarget;
 	path: string;
 	platform?: Platform;
 	whenEnabled?: string[];
@@ -90,8 +92,9 @@ const isStringArray = (value: unknown): value is string[] => isUnknownArray(valu
 const isRelativePathArray = (value: unknown): value is string[] => isUnknownArray(value) &&
 	value.every((entry) => isString(entry) && isRelativeAssetPath(entry));
 const isPlatform = (value: unknown): value is Platform => value === "linux" || value === "windows" || value === "darwin";
+const isRuleTarget = (value: unknown): value is RuleTarget => RULE_TARGETS.some((target) => target === value);
 const isRule = (value: unknown): value is RuleChunk => isObject(value) &&
-	(value.target === "shared" || value.target === "claude") && isString(value.path) && isRelativeAssetPath(value.path) &&
+	isRuleTarget(value.target) && isString(value.path) && isRelativeAssetPath(value.path) &&
 	(value.platform === undefined || isPlatform(value.platform)) &&
 	(value.whenEnabled === undefined || isStringArray(value.whenEnabled)) &&
 	(value.whenDisabled === undefined || isStringArray(value.whenDisabled));
